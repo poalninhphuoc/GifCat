@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Tạo video sticker Telegram (WEBM VP9, cạnh dài 512px, <= 3s, <= 256KB, không tiếng).
+# Dùng:  ./sticker.sh gif/ten.gif [...]     kết quả nằm trong ./sticker
+#        MODE=cut ./sticker.sh ...          cắt 3 giây đầu (mặc định: tua nhanh cho vừa 3 giây)
+#        START=9.7 LEN=2.9 ./sticker.sh ...   lấy đúng đoạn đã chọn (app dùng)
+#        CROP=rộng:cao:x:y                    cắt khung hình trước khi thu nhỏ
+#        OUT=tên-mới                          lưu thành mục riêng: gif/tên-mới.gif + sticker/tên-mới.webm
+# Nếu có mp4 cùng tên trong ./mp4 thì lấy từ mp4 cho nét hơn.
+set -euo pipefail
+base="$(cd "${GITCAT_DIR:-$(dirname "$0")}" && pwd)"
+cd "$base"
+MODE="${MODE:-speed}"
+LIMIT=$((256 * 1024))
+command -v ffmpeg >/dev/null || { [ "${GITCAT_LANG:-vi}" = en ] && echo "ffmpeg is missing: brew install ffmpeg" || echo "Thiếu ffmpeg: brew install ffmpeg"; exit 1; }
+mkdir -p sticker
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+for f in "$@"; do
+  name="$(basename "${f%.*}")"; src="$f"; out="sticker/${OUT:-$name}.webm"
+  [ -f "mp4/$name.mp4" ] && src="mp4/$name.mp4"
+  dur=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$src")
+  # Giữ nhịp khung hình gốc (tối đa 30): ép 24 lên 30 thì bị lặp khung, nhìn giật
+  fps=$(ffprobe -v error -select_streams v:0 -show_entries stream=avg_frame_rate -of csv=p=0 "$src" |
+    awk -F/ '{ r = ($2 > 0 ? $1 / $2 : 30); if (r <= 0 || r > 30) r = 30; printf "%.3f", r }')
+  speed=1
+  cut=()
+  if [ -n "${START:-}" ]; then
+    cut=(-ss "$START" -t "${LEN:-2.95}")
+  elif [ "$MODE" != "cut" ]; then
+    speed=$(awk -v d="$dur" 'BEGIN{ s = d / 2.95; printf "%.4f", (s > 1 ? s : 1) }')
+  fi
+  vf="${CROP:+crop=$CROP,}setpts=PTS/$speed,fps=$fps,scale=w='if(gte(iw,ih),512,-2)':h='if(gte(iw,ih),-2,512)':flags=lanczos,format=yuva420p"
+  ok=""
+  for kbps in 650 500 380 280 200 130 80; do
+    ffmpeg -y -v error ${cut[@]+"${cut[@]}"} -i "$src" -t 2.95 -an -vf "$vf" -c:v libvpx-vp9 -b:v "${kbps}k" \
+      -deadline good -cpu-used 2 -row-mt 1 -auto-alt-ref 0 "$tmp/out.webm"
+    size=$(stat -f%z "$tmp/out.webm")
+    if [ "$size" -le "$LIMIT" ]; then ok=1; break; fi
+  done
+  if [ -z "$ok" ]; then if [ "${GITCAT_LANG:-vi}" = en ]; then echo "error $name: cannot compress below 256KB"; else echo "lỗi   $name: không nén được xuống 256KB"; fi; continue; fi
+  mv -f "$tmp/out.webm" "$out"
+  if [ -n "${OUT:-}" ]; then
+    mkdir -p gif
+    ffmpeg -y -v error ${cut[@]+"${cut[@]}"} -i "$src" -t 2.95 \
+      -vf "${CROP:+crop=$CROP,}fps=15,scale='min(480,iw)':-2:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle" \
+      -loop 0 "$tmp/out.gif"
+    mv -f "$tmp/out.gif" "gif/$OUT.gif"
+  fi
+  echo "ok    $out ($((size / 1024))KB)"
+done

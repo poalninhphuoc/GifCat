@@ -1,0 +1,19 @@
+# macOS
+.DS_Store
+
+# Bản build
+GitCat.app/
+
+# Dữ liệu cá nhân và nội dung tải về
+gif/
+mp4/
+sticker/
+gitcat.db
+
+# Ảnh chưa rõ bản quyền (bỏ hai dòng này nếu bạn thay bằng ảnh của mình)
+app/logo.jpg
+app/icon.png
+
+# Bản nháp thiết kế, cài đặt riêng
+thiet-ke/
+.claude/
