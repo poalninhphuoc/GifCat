@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Đóng gói app: ./app/build.sh  ->  GitCat.app ở thư mục gốc
+# Đóng gói app: ./app/build.sh  ->  GifCat.app ở thư mục gốc
 set -euo pipefail
 cd "$(dirname "$0")/.."
-APP="GitCat.app"
+APP="GifCat.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp mp42gif.sh sticker.sh "$APP/Contents/Resources/"
 # Ảnh không kèm trong repo: có thì dùng, không thì app dùng icon mặc định
@@ -22,15 +22,15 @@ BIN="$(mktemp -d)"
 for arch in ${ARCHS:-$(uname -m)}; do
   swiftc -O -parse-as-library -target "$arch-apple-macos26.0" app/*.swift -o "$BIN/$arch"
 done
-lipo -create "$BIN"/* -output "$APP/Contents/MacOS/GitCat"
+lipo -create "$BIN"/* -output "$APP/Contents/MacOS/GifCat"
 VERSION="${VERSION:-1.0}"
 cat > "$APP/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleName</key><string>GitCat</string>
+  <key>CFBundleName</key><string>GifCat</string>
   <key>CFBundleIdentifier</key><string>local.gitcat</string>
-  <key>CFBundleExecutable</key><string>GitCat</string>
+  <key>CFBundleExecutable</key><string>GifCat</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>

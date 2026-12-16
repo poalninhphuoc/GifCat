@@ -7,10 +7,10 @@
 #   FORCE=tên ./mp42gif.sh       làm lại file có tên chứa "tên"
 #   MAXMB=3 ./mp42gif.sh         đổi mức dung lượng tối đa
 set -euo pipefail
-cd "${GITCAT_DIR:-$(dirname "$0")}"
+cd "${GIFCAT_DIR:-$(dirname "$0")}"
 MAXMB="${MAXMB:-5}"
 LIMIT=$((MAXMB * 1024 * 1024))
-command -v ffmpeg >/dev/null || { [ "${GITCAT_LANG:-vi}" = en ] && echo "ffmpeg is missing: brew install ffmpeg" || echo "Thiếu ffmpeg: brew install ffmpeg"; exit 1; }
+command -v ffmpeg >/dev/null || { [ "${GIFCAT_LANG:-vi}" = en ] && echo "ffmpeg is missing: brew install ffmpeg" || echo "Thiếu ffmpeg: brew install ffmpeg"; exit 1; }
 mkdir -p mp4 gif
 # Các mức thử lần lượt: "fps:chiều_rộng_tối_đa"
 LADDER=("15:480" "12:480" "10:360" "8:320")

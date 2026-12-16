@@ -3,13 +3,13 @@ import AppKit
 import CryptoKit
 import ImageIO
 
-// Nơi lưu dữ liệu: ~/Pictures/GitCat. Ai đã có sẵn dữ liệu cạnh app hoặc ở ~/gitCat thì dùng tiếp chỗ đó.
+// Nơi lưu dữ liệu: ~/Pictures/GifCat. Ai đã có sẵn dữ liệu cạnh app hoặc ở ~/gitCat thì dùng tiếp chỗ đó.
 let workDir: URL = {
     let fm = FileManager.default
     let home = fm.homeDirectoryForCurrentUser
     let old = [Bundle.main.bundleURL.deletingLastPathComponent(), home.appendingPathComponent("gitCat")]
     let found = old.first { fm.fileExists(atPath: $0.appendingPathComponent("gitcat.db").path) }
-    let url = found ?? home.appendingPathComponent("Pictures/GitCat")
+    let url = found ?? home.appendingPathComponent("Pictures/GifCat")
     // Phải có thư mục trước khi mở gitcat.db
     try? fm.createDirectory(at: url, withIntermediateDirectories: true)
     return url
@@ -184,6 +184,10 @@ final class Model: ObservableObject {
             try? FileManager.default.createDirectory(at: dir(d), withIntermediateDirectories: true)
         }
         if firstRun { addSamples() }
+        // Đã đẩy sticker vào gói tên cũ (GitCat) mà chưa đặt tên riêng thì dùng tiếp gói đó
+        if UserDefaults.standard.object(forKey: "packTitle") == nil && store.hasPack("GitCat") {
+            UserDefaults.standard.set("GitCat", forKey: "packTitle")
+        }
         reload()
     }
 
@@ -511,8 +515,8 @@ final class Model: ObservableObject {
         p.currentDirectoryURL = workDir
         var e = ProcessInfo.processInfo.environment
         e["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
-        e["GITCAT_DIR"] = workDir.path
-        e["GITCAT_LANG"] = Bundle.main.preferredLocalizations.first ?? "vi"
+        e["GIFCAT_DIR"] = workDir.path
+        e["GIFCAT_LANG"] = Bundle.main.preferredLocalizations.first ?? "vi"
         e.merge(env) { _, new in new }
         p.environment = e
         let pipe = Pipe()
@@ -735,7 +739,7 @@ final class Model: ObservableObject {
         return true
     }
 
-    var packTitle: String { UserDefaults.standard.string(forKey: "packTitle") ?? "GitCat" }
+    var packTitle: String { UserDefaults.standard.string(forKey: "packTitle") ?? "GifCat" }
     var defaultEmoji: String { UserDefaults.standard.string(forKey: "emoji") ?? "😺" }
     func emoji(for name: String) -> String { emojiByName[name] ?? defaultEmoji }
 

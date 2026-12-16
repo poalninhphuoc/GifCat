@@ -1,10 +1,14 @@
-# GitCat
+# GifCat
 
-*A macOS app that downloads videos, turns them into GIFs and Telegram video stickers. The interface is available in English and Vietnamese. See [Install](#cài-đặt).*
+**Tiếng Việt** · [English](README.en.md)
 
 App macOS để tải video, chuyển thành GIF, làm video sticker và đẩy lên gói sticker Telegram của bạn.
 
-> GitCat không liên quan đến Git, và không phải sản phẩm chính thức của X hay Telegram.
+> GifCat không phải sản phẩm chính thức của X hay Telegram.
+
+| Sáng | Tối |
+| --- | --- |
+| ![GifCat giao diện sáng](docs/vi-light.png) | ![GifCat giao diện tối](docs/vi-dark.png) |
 
 ## Tính năng
 
@@ -24,7 +28,7 @@ App macOS để tải video, chuyển thành GIF, làm video sticker và đẩy 
 
 ## Cài đặt
 
-Tải `GitCat.zip` ở mục **Releases**, giải nén rồi kéo `GitCat.app` vào `Applications`.
+Tải `GifCat.zip` ở mục **Releases**, giải nén rồi kéo `GifCat.app` vào `Applications`.
 
 App chưa được Apple công chứng (notarize), nên lần đầu macOS sẽ chặn. Vào **Cài đặt hệ thống → Quyền riêng tư & Bảo mật** và chọn **Vẫn mở**.
 
@@ -36,7 +40,7 @@ Cần Xcode hoặc Command Line Tools bản có SDK macOS 26 (`xcode-select --in
 ./app/build.sh
 ```
 
-Lệnh này tạo `GitCat.app` ở thư mục gốc. Kéo vào `Applications` nếu muốn.
+Lệnh này tạo `GifCat.app` ở thư mục gốc. Kéo vào `Applications` nếu muốn.
 
 ## Cài bot Telegram
 
@@ -48,7 +52,7 @@ Token được lưu trong Keychain của máy, không ghi ra file.
 
 ## Dữ liệu lưu ở đâu
 
-Mặc định ở `~/Pictures/GitCat`:
+Mặc định ở `~/Pictures/GifCat`:
 
 | Mục | Nội dung |
 | --- | --- |
@@ -61,14 +65,14 @@ Nếu đã có `gitcat.db` cạnh app hoặc trong `~/gitCat` (cách lưu cũ) t
 
 ## Dùng bằng dòng lệnh
 
-Hai script làm việc trên `mp4/`, `gif/`, `sticker/` trong thư mục chứa chúng, hoặc trong `GITCAT_DIR`:
+Hai script làm việc trên `mp4/`, `gif/`, `sticker/` trong thư mục chứa chúng, hoặc trong `GIFCAT_DIR`:
 
 ```bash
-GITCAT_DIR=~/Pictures/GitCat ./mp42gif.sh
+GIFCAT_DIR=~/Pictures/GifCat ./mp42gif.sh
 ```
 
 ```bash
-GITCAT_DIR=~/Pictures/GitCat ./sticker.sh gif/ten.gif
+GIFCAT_DIR=~/Pictures/GifCat ./sticker.sh gif/ten.gif
 ```
 
 ## Lưu ý khi dùng
@@ -77,7 +81,7 @@ Bạn tự chịu trách nhiệm về nội dung mình tải và chia sẻ. Hãy
 
 ## Phát hành bản mới
 
-Đẩy một tag dạng `v1.0.0` lên GitHub. Actions sẽ tự build và đăng `GitCat.zip` lên Releases.
+Đẩy một tag dạng `v1.0.0` lên GitHub. Actions sẽ tự build và đăng `GifCat.zip` lên Releases.
 
 ## Giấy phép
 

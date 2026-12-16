@@ -18,13 +18,13 @@ jobs:
           VERSION=1.0
           if [ "$GITHUB_REF_TYPE" = tag ]; then VERSION="${GITHUB_REF_NAME#v}"; fi
           ARCHS="arm64 x86_64" VERSION="$VERSION" ./app/build.sh
-          ditto -c -k --keepParent GitCat.app GitCat.zip
+          ditto -c -k --keepParent GifCat.app GifCat.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: GitCat
-          path: GitCat.zip
+          name: GifCat
+          path: GifCat.zip
       - name: Publish release
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" GitCat.zip --title "GitCat $GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" GifCat.zip --title "GifCat $GITHUB_REF_NAME" --generate-notes

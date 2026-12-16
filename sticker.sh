@@ -7,11 +7,11 @@
 #        OUT=tên-mới                          lưu thành mục riêng: gif/tên-mới.gif + sticker/tên-mới.webm
 # Nếu có mp4 cùng tên trong ./mp4 thì lấy từ mp4 cho nét hơn.
 set -euo pipefail
-base="$(cd "${GITCAT_DIR:-$(dirname "$0")}" && pwd)"
+base="$(cd "${GIFCAT_DIR:-$(dirname "$0")}" && pwd)"
 cd "$base"
 MODE="${MODE:-speed}"
 LIMIT=$((256 * 1024))
-command -v ffmpeg >/dev/null || { [ "${GITCAT_LANG:-vi}" = en ] && echo "ffmpeg is missing: brew install ffmpeg" || echo "Thiếu ffmpeg: brew install ffmpeg"; exit 1; }
+command -v ffmpeg >/dev/null || { [ "${GIFCAT_LANG:-vi}" = en ] && echo "ffmpeg is missing: brew install ffmpeg" || echo "Thiếu ffmpeg: brew install ffmpeg"; exit 1; }
 mkdir -p sticker
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -37,7 +37,7 @@ for f in "$@"; do
     size=$(stat -f%z "$tmp/out.webm")
     if [ "$size" -le "$LIMIT" ]; then ok=1; break; fi
   done
-  if [ -z "$ok" ]; then if [ "${GITCAT_LANG:-vi}" = en ]; then echo "error $name: cannot compress below 256KB"; else echo "lỗi   $name: không nén được xuống 256KB"; fi; continue; fi
+  if [ -z "$ok" ]; then if [ "${GIFCAT_LANG:-vi}" = en ]; then echo "error $name: cannot compress below 256KB"; else echo "lỗi   $name: không nén được xuống 256KB"; fi; continue; fi
   mv -f "$tmp/out.webm" "$out"
   if [ -n "${OUT:-}" ]; then
     mkdir -p gif

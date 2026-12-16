@@ -77,7 +77,7 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 10) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 44, height: 44)
-                Text("GitCat").font(.title2.bold())
+                Text("GifCat").font(.title2.bold())
             }
             .padding(.bottom, 4)
             ScrollView {
@@ -426,11 +426,11 @@ struct ContentView: View {
 }
 
 @main
-struct GitCatApp: App {
+struct GifCatApp: App {
     @StateObject private var m = Model()
 
     var body: some Scene {
-        Window("GitCat", id: "main") { ContentView(m: m) }
+        Window("GifCat", id: "main") { ContentView(m: m) }
             .defaultSize(width: 1100, height: 740)
             .commands { AppCommands(m: m) }
     }

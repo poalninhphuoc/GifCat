@@ -420,7 +420,7 @@ struct Chooser: View {
 struct TelegramSettings: View {
     @ObservedObject var m: Model
     @AppStorage("tgUser") private var user = 0
-    @AppStorage("packTitle") private var title = "GitCat"
+    @AppStorage("packTitle") private var title = "GifCat"
     @AppStorage("emoji") private var emoji = "😺"
     @AppStorage("autoPush") private var auto = false
     @State private var note = ""

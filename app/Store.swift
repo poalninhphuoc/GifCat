@@ -34,5 +34,6 @@ final class Store {
     func isPushed(_ name: String, pack: String) -> Bool {
         !run("SELECT 1 FROM pushed WHERE pack = ? AND name = ?", [pack, name]).isEmpty
     }
+    func hasPack(_ pack: String) -> Bool { !run("SELECT 1 FROM pushed WHERE pack = ? LIMIT 1", [pack]).isEmpty }
     func pushedNames() -> Set<String> { Set(run("SELECT name FROM pushed")) }
 }
