@@ -1,6 +1,8 @@
 import SwiftUI
 import AppKit
 
+private enum LinkTip { case push, download }
+
 struct ContentView: View {
     @ObservedObject var m: Model
     @FocusState private var focus: FocusTarget?
@@ -11,6 +13,7 @@ struct ContentView: View {
     @State private var monitor: Any?
     @AppStorage("sidebarSmall") private var small = false
     @State private var detailWidth: CGFloat = 800
+    @State private var barTip: LinkTip?
 
     var body: some View {
         HStack(spacing: 0) {
@@ -139,9 +142,31 @@ struct ContentView: View {
             }
             .buttonStyle(.plain)
             .modifier(SideTip(text: String(localized: "Phím tắt") + "  (⌘/)", on: small))
+            languageMenu
             appearancePicker.padding(.top, 6)
         }
         .padding(10)
+    }
+
+    private var languageMenu: some View {
+        Menu { LanguageChoices(m: m) } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "globe").frame(width: 18)
+                if !small {
+                    Text("Ngôn ngữ")
+                    Spacer()
+                    Text(AppLanguage.current.name).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .modifier(SideTip(text: String(localized: "Ngôn ngữ"), on: small))
     }
 
     private var collapseButton: some View {
@@ -232,6 +257,19 @@ struct ContentView: View {
         .safeAreaInset(edge: .bottom) {
             if m.multi || (m.section.isVideo && !m.selection.isEmpty) { dock.padding(.bottom, 14) }
         }
+        .overlay(alignment: .topTrailing) {
+            if let barTip {
+                Text(barTipText(barTip))
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(.black.opacity(0.88), in: RoundedRectangle(cornerRadius: 7))
+                    .padding(.top, 4)
+                    .padding(.trailing, 12)
+                    .allowsHitTesting(false)
+            }
+        }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
         .toolbar {
             // Màn xem ảnh / quẹt phủ lên cửa sổ thì cất thanh này đi
@@ -239,6 +277,14 @@ struct ContentView: View {
                 ToolbarItem(placement: .principal) { linkBar.frame(width: max(260, detailWidth - 250)) }
                 ToolbarItemGroup(placement: .primaryAction) { linkActions }
             }
+        }
+    }
+
+    private func barTipText(_ tip: LinkTip) -> String {
+        switch tip {
+        case .download: String(localized: "Tải về (↩). Dán và tải luôn: ⌘V")
+        case .push: autoPush ? String(localized: "Đang bật: tải xong là tạo sticker và đẩy lên Telegram luôn")
+                             : String(localized: "Đang tắt: tải xong chỉ chuyển GIF, bạn tự chọn cái để đẩy")
         }
     }
 
@@ -257,11 +303,10 @@ struct ContentView: View {
         Toggle(isOn: $autoPush) {
             Label("Tự đẩy Telegram", systemImage: autoPush ? "paperplane.fill" : "paperplane").labelStyle(.iconOnly)
         }
-        .help(autoPush ? String(localized: "Đang bật: tải xong là tạo sticker và đẩy lên Telegram luôn")
-                       : String(localized: "Đang tắt: tải xong chỉ chuyển GIF, bạn tự chọn cái để đẩy"))
+        .onHover { barTip = $0 ? .push : nil }
         Button { m.download() } label: { Label("Tải về", systemImage: "arrow.down.circle.fill").labelStyle(.iconOnly) }
             .disabled(m.link.isEmpty || m.busy)
-            .help("Tải về (↩). Dán và tải luôn: ⌘V")
+            .onHover { barTip = $0 ? .download : nil }
     }
 
     var toolbar: some View {
@@ -318,7 +363,7 @@ struct ContentView: View {
                     Button("Mở thư mục sticker") { NSWorkspace.shared.open(dir("sticker")) }
                 } label: { Image(systemName: "slider.horizontal.3") }
                 .fixedSize()
-                .tip(String(localized: "Tuỳ chọn chuyển đổi"), .bottom)
+                .tip(String(localized: "Tuỳ chọn"), .bottom)
             }
         }
     }

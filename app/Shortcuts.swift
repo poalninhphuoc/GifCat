@@ -10,6 +10,7 @@ struct AppCommands: Commands {
     var body: some Commands {
         CommandGroup(replacing: .appSettings) {
             Button("Cài đặt Telegram…") { m.go(.settings) }.keyboardShortcut(",")
+            Menu("Ngôn ngữ") { LanguageChoices(m: m) }
         }
         CommandGroup(replacing: .newItem) {
             Button("Dán link vào ô tải") { m.focusField(.link) }.keyboardShortcut("l")
@@ -96,5 +97,44 @@ struct ShortcutHelp: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Ngôn ngữ giao diện. "Theo máy" là bỏ lựa chọn riêng của app.
+enum AppLanguage: String, CaseIterable {
+    case auto, vi, en
+
+    static var current: AppLanguage { AppLanguage(rawValue: UserDefaults.standard.string(forKey: "language") ?? "") ?? .auto }
+
+    var name: String {
+        switch self {
+        case .auto: String(localized: "Theo máy")
+        case .vi: "Tiếng Việt"
+        case .en: "English"
+        }
+    }
+
+    /// Chữ trong app chỉ nạp lúc khởi động, nên đổi xong thì mở lại app.
+    @MainActor func apply() {
+        guard self != Self.current else { return }
+        let store = UserDefaults.standard
+        store.set(rawValue, forKey: "language")
+        if self == .auto { store.removeObject(forKey: "AppleLanguages") } else { store.set([rawValue], forKey: "AppleLanguages") }
+        let config = NSWorkspace.OpenConfiguration()
+        config.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config) { _, error in
+            if error == nil { Task { @MainActor in NSApp.terminate(nil) } }
+        }
+    }
+}
+
+struct LanguageChoices: View {
+    @ObservedObject var m: Model
+
+    var body: some View {
+        ForEach(AppLanguage.allCases, id: \.self) { language in
+            Toggle(language.name, isOn: Binding(get: { AppLanguage.current == language }, set: { _ in language.apply() }))
+                .disabled(m.busy) // đang tải / đẩy thì đừng tắt app giữa chừng
+        }
     }
 }

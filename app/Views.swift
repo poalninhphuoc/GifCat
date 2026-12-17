@@ -101,22 +101,34 @@ private struct Tip: ViewModifier {
             .onHover { hover = $0 }
             .overlay(alignment: alignment) {
                 if hover {
+                    // Khung 0 điểm đặt ở mép nút, nhãn tràn ra phía ngoài nên không đè lên nút
                     Text(text)
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.white)
-                        .fixedSize()
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                         .background(.black.opacity(0.88), in: RoundedRectangle(cornerRadius: 7))
-                        .alignmentGuide(.top) { $0[.bottom] + 6 }
-                        .alignmentGuide(.bottom) { $0[.top] - 6 }
-                        .alignmentGuide(.leading) { $0[.trailing] + 8 }
-                        .alignmentGuide(.trailing) { $0[.leading] - 8 }
+                        .fixedSize()
+                        .frame(width: sideways ? 0 : nil, height: sideways ? nil : 0, alignment: inward)
+                        .offset(x: edge == .leading ? -8 : edge == .trailing ? 8 : 0,
+                                y: edge == .top ? -6 : edge == .bottom ? 6 : 0)
                         .allowsHitTesting(false)
                 }
             }
             .zIndex(hover ? 1 : 0)
             .accessibilityLabel(text)
+    }
+
+    private var sideways: Bool { edge == .leading || edge == .trailing }
+
+    /// Cạnh của nhãn áp vào nút: ngược với phía nhãn nằm.
+    private var inward: Alignment {
+        switch edge {
+        case .top: .bottom
+        case .bottom: .top
+        case .leading: .trailing
+        case .trailing: .leading
+        }
     }
 
     private var alignment: Alignment {
