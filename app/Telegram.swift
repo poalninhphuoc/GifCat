@@ -17,6 +17,8 @@ struct StickerSet {
 struct Telegram {
     let token: String
     var session: URLSession = .shared
+    /// Cách đợi khi Telegram bảo gửi chậm lại (giây). Ném lỗi để bỏ cuộc.
+    var wait: @MainActor (Int) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
 
     private func call(_ method: String, _ fields: [String: String], file: URL? = nil) async throws -> Any {
         guard token.range(of: #"^\d+:[A-Za-z0-9_-]+$"#, options: .regularExpression) != nil else {
@@ -41,14 +43,24 @@ struct Telegram {
             add("--\(boundary)--\r\n")
             req.httpBody = body
         }
-        let data: Data
-        do { (data, _) = try await session.data(for: req) }
-        catch { throw AppError(String(localized: "Không kết nối được Telegram.")) } // không để lộ URL chứa token
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw AppError(String(localized: "Telegram trả về dữ liệu lạ."))
+        var retries = 3
+        while true {
+            let data: Data
+            do { (data, _) = try await session.data(for: req) }
+            catch { throw AppError(String(localized: "Không kết nối được Telegram.")) } // không để lộ URL chứa token
+            guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                throw AppError(String(localized: "Telegram trả về dữ liệu lạ."))
+            }
+            if json["ok"] as? Bool == true, let result = json["result"] { return result }
+            // Bị giới hạn tốc độ (429): đợi đúng số giây Telegram yêu cầu rồi gửi lại, quá lâu thì thôi
+            if retries > 0, json["error_code"] as? Int == 429,
+               let seconds = (json["parameters"] as? [String: Any])?["retry_after"] as? Int, seconds <= 120 {
+                retries -= 1
+                try await wait(max(seconds, 1))
+                continue
+            }
+            throw AppError(json["description"] as? String ?? String(localized: "Telegram báo lỗi."))
         }
-        if json["ok"] as? Bool == true, let result = json["result"] { return result }
-        throw AppError(json["description"] as? String ?? String(localized: "Telegram báo lỗi."))
     }
 
     func botName() async throws -> String {

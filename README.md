@@ -80,6 +80,14 @@ GIFCAT_DIR=~/Pictures/GifCat ./sticker.sh gif/ten.gif
 
 Bạn tự chịu trách nhiệm về nội dung mình tải và chia sẻ. Hãy tôn trọng quyền của người đăng và điều khoản của X, Telegram. Tính năng tải từ X có thể ngừng hoạt động khi X thay đổi.
 
+## Kiểm tra
+
+```bash
+./tests/run.sh
+```
+
+GitHub Actions tự chạy lệnh này và build thử mỗi lần đẩy code.
+
 ## Phát hành bản mới
 
 Đẩy một tag dạng `v1.0.0` lên GitHub. Actions sẽ tự build và đăng `GifCat.zip` lên Releases.

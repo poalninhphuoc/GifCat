@@ -341,7 +341,10 @@ struct DetailView: View {
             .overlay(alignment: .trailing) { arrow(1, "chevron.right", String(localized: "Ảnh sau (→)")) }
             .overlay(alignment: .bottom) {
                 if m.busy || !m.progress.planned.isEmpty {
-                    Text(m.status).font(.callout).foregroundStyle(.white).lineLimit(2)
+                    HStack(spacing: 8) {
+                        Text(m.status).font(.callout).foregroundStyle(.white).lineLimit(2)
+                        CancelButton(m: m)
+                    }
                         .padding(.horizontal, 12).padding(.vertical, 6)
                         .background(.black.opacity(0.65), in: Capsule())
                         .padding(12)
@@ -651,5 +654,16 @@ struct StepsBar: View {
         .padding(.horizontal, 16)
         .frame(height: 38)
         .panel(14)
+    }
+}
+
+/// Chỉ hiện khi đang có việc huỷ được.
+struct CancelButton: View {
+    @ObservedObject var m: Model
+
+    var body: some View {
+        if let stop = m.stop {
+            Button("Huỷ", action: stop).buttonStyle(.glass).controlSize(.small)
+        }
     }
 }

@@ -125,6 +125,24 @@ func timeTitle(_ date: Date, now: Date = .now) -> String {
     return String(localized: "Tháng \(String(c.month ?? 0))/\(String(c.year ?? 0))")
 }
 
+/// Các nhóm video giống hệt nhau (chỉ băm những file cùng dung lượng), kèm bảng mã băm để dùng lại.
+func sameContent(_ items: [Item], cache: [String: String]) -> ([[Item]], [String: String]) {
+    var hashes = cache
+    var out: [[Item]] = []
+    for (_, same) in Dictionary(grouping: items, by: \.size) where same.count > 1 {
+        let byHash = Dictionary(grouping: same) { item -> String in
+            let key = "\(item.url.path)|\(item.size)|\(item.date.timeIntervalSince1970)"
+            if let h = hashes[key] { return h }
+            guard let data = try? Data(contentsOf: item.url, options: .mappedIfSafe) else { return item.url.path }
+            let h = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            hashes[key] = h
+            return h
+        }
+        out += byHash.values.filter { $0.count > 1 }
+    }
+    return (out, hashes)
+}
+
 /// Yêu cầu xoá đang chờ người dùng xác nhận.
 struct Deletion: Identifiable {
     let id = UUID()
@@ -176,6 +194,9 @@ final class Model: ObservableObject {
     @Published var busy = false
     @Published var status = String(localized: "Dán link để tải, hoặc kéo video mp4 vào cửa sổ.")
     @Published var progress = Progress4()
+    /// Có giá trị khi việc đang chạy huỷ được; nút Huỷ chỉ hiện lúc đó.
+    @Published var stop: (() -> Void)?
+    private var cancelled = false
 
     @Published var link = ""
     @Published var choices: [XDownload.Media] = []
@@ -189,6 +210,7 @@ final class Model: ObservableObject {
     let store = Store(dir("gitcat.db"))
     private var hashes: [String: String] = [:]
     private var ratios: [String: CGFloat] = [:]
+    private var scan = 0
 
     init() {
         for d in ["mp4", "gif", "sticker"] {
@@ -225,38 +247,39 @@ final class Model: ObservableObject {
     func reload() {
         gifs = files("gif", "gif").filter { !$0.lastPathComponent.hasSuffix(".tmp.gif") }.map { Item($0, ratio: ratio($0)) }
         videos = files("mp4", "mp4").map { Item($0) }
-        for g in gifs { store.addGif(g.name) }
+        let saved = store.gifNames()
+        for g in gifs where !saved.contains(g.name) { store.addGif(g.name) }
         known = store.gifNames().union(videos.map(\.name))
         pushed = store.pushedNames()
         reloadCategories()
         stickers = Set(files("sticker", "webm").map(\.baseName))
-        duplicates = findDuplicates(videos)
+        refreshDuplicates()
         let alive = Set((gifs + videos).map(\.url))
         picked.formIntersection(alive)
         if let d = detail { detail = gifs.first { $0.url == d.url } }
     }
 
-    /// Video giống hệt nhau về nội dung (chỉ băm những file cùng dung lượng).
-    private func findDuplicates(_ items: [Item]) -> [[Item]] {
-        var out: [[Item]] = []
-        for (_, same) in Dictionary(grouping: items, by: \.size) where same.count > 1 {
-            let byHash = Dictionary(grouping: same) { item -> String in
-                let key = "\(item.url.path)|\(item.size)|\(item.date.timeIntervalSince1970)"
-                if let h = hashes[key] { return h }
-                guard let data = try? Data(contentsOf: item.url, options: .mappedIfSafe) else { return item.url.path }
-                let h = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-                hashes[key] = h
-                return h
-            }
-            // Đứng đầu mỗi nhóm là bản nên giữ: đã có GIF, rồi đến bản cũ nhất
-            out += byHash.values.filter { $0.count > 1 }.map { group in
-                group.sorted { a, b in
-                    let ga = hasGif(a.name), gb = hasGif(b.name)
-                    return ga == gb ? a.date < b.date : ga
+    /// Dò video trùng ở luồng nền, vì phải đọc nội dung file.
+    private func refreshDuplicates() {
+        // Bỏ ngay các file đã mất, khỏi đợi dò xong
+        let alive = Set(videos.map(\.url))
+        duplicates = duplicates.map { $0.filter { alive.contains($0.url) } }.filter { $0.count > 1 }
+        scan += 1
+        let current = scan, items = videos, cache = hashes
+        Task.detached(priority: .utility) {
+            let (groups, found) = sameContent(items, cache: cache)
+            await MainActor.run {
+                self.hashes.merge(found) { _, new in new }
+                guard current == self.scan else { return } // đã có lượt đọc mới hơn
+                // Đứng đầu mỗi nhóm là bản nên giữ: đã có GIF, rồi đến bản cũ nhất
+                self.duplicates = groups.map { group in
+                    group.sorted { a, b in
+                        let ga = self.hasGif(a.name), gb = self.hasGif(b.name)
+                        return ga == gb ? a.date < b.date : ga
+                    }
                 }
             }
         }
-        return out
     }
 
     func hasGif(_ name: String) -> Bool { FileManager.default.fileExists(atPath: dir("gif/\(name).gif").path) }
@@ -552,16 +575,25 @@ final class Model: ObservableObject {
         let pipe = Pipe()
         p.standardOutput = pipe
         p.standardError = pipe
+        do { try p.run() } catch { fail(error.localizedDescription); failure?(); return }
+        cancelled = false
+        stop = {
+            self.cancelled = true
+            self.stop = nil
+            killTree(p)
+        }
         Task.detached {
             var log = ""
-            var code: Int32 = -1
+            var shown = 0
             do {
-                try p.run()
                 while true {
                     let data = pipe.fileHandleForReading.availableData
                     if data.isEmpty { break }
                     log += String(decoding: data, as: UTF8.self)
                     let done = log.split(separator: "\n").filter { $0.hasPrefix("ok ") }.count
+                    // Chỉ đọc lại thư mục khi có thêm file xong
+                    guard done > shown else { continue }
+                    shown = done
                     await MainActor.run {
                         if total > 0 {
                             self.progress.count = "\(min(done, total))/\(total)"
@@ -571,16 +603,22 @@ final class Model: ObservableObject {
                     }
                 }
                 p.waitUntilExit()
-                code = p.terminationStatus
-            } catch {
-                log = error.localizedDescription
             }
+            let code = p.terminationStatus
             let failed = code != 0 || log.contains("\nlỗi") || log.hasPrefix("lỗi") || log.contains("\nerror ") || log.hasPrefix("error ")
             // Báo đúng các dòng lỗi; script chết giữa chừng thì lấy dòng cuối
             let lines = log.split(separator: "\n").map(String.init)
             let errors = lines.filter { $0.hasPrefix("lỗi") || $0.hasPrefix("error ") }
             let message = errors.isEmpty ? lines.last ?? "" : errors.joined(separator: " · ")
             await MainActor.run {
+                self.stop = nil
+                if self.cancelled {
+                    // Dọn file dở dang
+                    for f in files("gif", "gif") where f.lastPathComponent.hasSuffix(".tmp.gif") { try? FileManager.default.removeItem(at: f) }
+                    self.showCancelled()
+                    failure?()
+                    return
+                }
                 if failed { self.fail(message); failure?(); return }
                 self.busy = false
                 self.status = String(localized: "Xong.")
@@ -589,6 +627,13 @@ final class Model: ObservableObject {
                 then?()
             }
         }
+    }
+
+    private func showCancelled() {
+        busy = false
+        progress = Progress4()
+        status = String(localized: "Đã huỷ.")
+        reload()
     }
 
     private var maxMB: Int { UserDefaults.standard.object(forKey: "maxMB") as? Int ?? 5 }
@@ -613,9 +658,11 @@ final class Model: ObservableObject {
         busy = true
         status = String(localized: "Đang đọc link…")
         start(.download, plan: autoPush ? Set(Stage.allCases) : [.download, .gif])
-        Task {
+        let task = Task {
             do {
                 let found = try await XDownload.list(link)
+                try Task.checkCancellation()
+                stop = nil
                 busy = false
                 reload()
                 if found.count == 1 && known.contains(found[0].name) {
@@ -630,9 +677,11 @@ final class Model: ObservableObject {
                     status = String(localized: "Bài có \(found.count) video, chọn cái cần lấy.")
                 }
             } catch {
-                fail(error.localizedDescription)
+                stop = nil
+                Task.isCancelled ? showCancelled() : fail(error.localizedDescription)
             }
         }
+        stop = { task.cancel() }
     }
 
     /// Tải các mục đã chọn rồi chuyển GIF; nếu bật tự đẩy thì làm sticker và gửi lên Telegram luôn.
@@ -641,7 +690,7 @@ final class Model: ObservableObject {
         choices = []
         busy = true
         start(.download, plan: autoPush ? Set(Stage.allCases) : [.download, .gif])
-        Task {
+        let task = Task {
             do {
                 var got: [URL] = []
                 for item in items {
@@ -649,6 +698,8 @@ final class Model: ObservableObject {
                     status = String(localized: "Đang tải \(got.count + 1)/\(items.count)…")
                     got.append(try await XDownload.save(item, into: dir("mp4")))
                 }
+                try Task.checkCancellation()
+                stop = nil
                 busy = false
                 link = ""
                 start(.gif)
@@ -665,15 +716,17 @@ final class Model: ObservableObject {
                 }
                 run("mp42gif.sh", [], env: ["MAXMB": "\(maxMB)"], total: waiting, failure: {
                     // Lỗi ở video khác thì vẫn làm tiếp với các video vừa tải, và giữ lời báo lỗi
-                    guard got.allSatisfy({ self.hasGif($0.baseName) }) else { return }
+                    guard !self.cancelled, got.allSatisfy({ self.hasGif($0.baseName) }) else { return }
                     let error = self.status
                     finish()
                     if !self.autoPush { self.status = error }
                 }, then: finish)
             } catch {
-                fail(error.localizedDescription)
+                stop = nil
+                Task.isCancelled ? showCancelled() : fail(error.localizedDescription)
             }
         }
+        stop = { task.cancel() }
     }
 
     /// Làm một sticker cho hàng đợi quẹt (không tự đẩy, việc đẩy do hàng đợi lo).
@@ -806,13 +859,24 @@ final class Model: ObservableObject {
         if new.isEmpty { status = String(localized: "Các sticker này đã đẩy lên gói rồi."); progress = Progress4(); finished?(true); return }
         busy = true
         start(.push, plan: continuing ? nil : [.push])
+        cancelled = false
+        stop = { self.cancelled = true; self.stop = nil }
         Task {
             var done = 0
             do {
                 for name in new {
+                    if cancelled { throw CancellationError() }
                     progress.count = "\(done + 1)/\(new.count)"
                     status = String(localized: "Đang đẩy lên Telegram \(done + 1)/\(new.count)…")
-                    let telegram = Telegram(token: token)
+                    var telegram = Telegram(token: token)
+                    telegram.wait = { seconds in
+                        for left in stride(from: seconds, to: 0, by: -1) {
+                            if self.cancelled { throw CancellationError() }
+                            self.status = String(localized: "Telegram bảo gửi chậm lại, đợi \(left) giây…")
+                            try await Task.sleep(for: .seconds(1))
+                        }
+                        self.status = String(localized: "Đang đẩy lên Telegram \(done + 1)/\(new.count)…")
+                    }
                     let set = setName(for: title, bot: try await telegram.botName())
                     packURL = try await telegram.push(
                         dir("sticker/\(name).webm"), user: user, name: set, packTitle: title, emoji: emoji(for: name))
@@ -834,10 +898,14 @@ final class Model: ObservableObject {
                         status += String(localized: " Chưa gửi được tin nhắn: \(error.localizedDescription)")
                     }
                 }
+            } catch is CancellationError {
+                progress = Progress4()
+                status = String(localized: "Đã huỷ. Đẩy được \(done)/\(new.count).")
             } catch {
                 progress.failed = true
                 status = String(localized: "Đẩy được \(done)/\(new.count). Lỗi: \(error.localizedDescription)")
             }
+            stop = nil
             busy = false
             finished?(done == new.count)
         }
@@ -905,4 +973,18 @@ final class Model: ObservableObject {
         if event.keyCode == 36 || event.keyCode == 49, !selection.isEmpty { openSelected(); return true } // Return, Space
         return false
     }
+}
+
+/// Dừng script cùng ffmpeg nó đang chạy. Tạm dừng script trước để nó không chạy sang file kế tiếp.
+func killTree(_ p: Process) {
+    let pid = p.processIdentifier
+    guard p.isRunning, pid > 0 else { return }
+    kill(pid, SIGSTOP)
+    let children = Process()
+    children.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
+    children.arguments = ["-TERM", "-P", "\(pid)"]
+    try? children.run()
+    children.waitUntilExit()
+    kill(pid, SIGTERM)
+    kill(pid, SIGCONT)
 }

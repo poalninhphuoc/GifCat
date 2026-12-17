@@ -252,3 +252,6 @@
 "Xem trước" = "Preview";
 "Tự do" = "Free";
 "Kéo trên hình để khoanh phần muốn lấy; kéo góc để chỉnh cỡ, kéo giữa để dời" = "Drag on the video to select an area; drag a corner to resize, drag inside to move";
+"Đã huỷ." = "Cancelled.";
+"Đã huỷ. Đẩy được %lld/%lld." = "Cancelled. Pushed %lld/%lld.";
+"Telegram bảo gửi chậm lại, đợi %lld giây…" = "Telegram asked to slow down, waiting %lld s…";

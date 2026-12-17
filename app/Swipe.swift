@@ -204,6 +204,7 @@ struct SwipeView: View {
                 Text(m.queue.isEmpty ? m.status : String(localized: "Đang chờ đẩy \(m.queue.count) · \(m.status)"))
                     .font(.callout).foregroundStyle(.secondary).lineLimit(2)
                     .contentTransition(.numericText())
+                CancelButton(m: m)
             }
             .padding(20)
         }

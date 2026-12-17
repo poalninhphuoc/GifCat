@@ -276,6 +276,7 @@ struct ContentView: View {
             HStack(spacing: 6) {
                 if m.busy && m.progress.planned.isEmpty { ProgressView().controlSize(.small) }
                 Text(m.status).lineLimit(1).truncationMode(.middle).help(m.status)
+                CancelButton(m: m)
                 Spacer()
                 Text("\(m.visible.count) mục").monospacedDigit()
             }

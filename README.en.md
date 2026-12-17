@@ -69,6 +69,14 @@ GIFCAT_DIR=~/Pictures/GifCat ./sticker.sh gif/name.gif
 
 You are responsible for what you download and share. Respect the rights of the people who posted it and the terms of X and Telegram. Downloading from X may stop working when X changes.
 
+## Testing
+
+```bash
+./tests/run.sh
+```
+
+GitHub Actions runs this and a test build on every push.
+
 ## Releasing
 
 Push a tag such as `v1.0.1`. GitHub Actions builds the app and publishes it to Releases.
