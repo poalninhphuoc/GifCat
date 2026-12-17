@@ -118,7 +118,7 @@ struct ContentView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     head(String(localized: "Thư viện"))
-                    ForEach([Section.all, .noSticker, .hasSticker, .pushed], id: \.self) { sideRow($0) }
+                    ForEach([Section.all, .noSticker, .hasSticker, .pushed, .similar], id: \.self) { sideRow($0) }
                     categoryHead
                     ForEach(m.categories, id: \.self) { c in
                         sideRow(.category(c)).contextMenu { CategoryActions(m: m, name: c) }
@@ -371,6 +371,12 @@ struct ContentView: View {
                     .disabled(m.busy)
                     .tip(String(localized: "Chuyển GIF cho video mới") + "  (⌘G)", .bottom)
             }
+            if m.section == .similar {
+                Button { m.selectExtras() } label: { Label("Chọn bản thừa", systemImage: "checklist.checked") }
+                    .buttonStyle(.glass)
+                    .disabled(m.visible.isEmpty)
+                    .tip(String(localized: "Chọn mọi bản trừ bản đầu mỗi nhóm"), .bottom)
+            }
             if !m.section.isVideo {
                 Button { m.toggleMulti() } label: {
                     Label(m.multi ? String(localized: "Xong") : String(localized: "Chọn nhiều"), systemImage: m.multi ? "checkmark.circle.fill" : "checklist")
@@ -545,6 +551,7 @@ struct ContentView: View {
     private var emptyHint: String {
         switch m.section {
         case .all: String(localized: "Dán link hoặc kéo video mp4 vào cửa sổ này.")
+        case .similar: String(localized: "Không thấy GIF nào nhìn giống nhau.")
         case .category: String(localized: "Ở màn Tất cả, bấm Chọn nhiều, tích ảnh rồi bấm Gắn loại.")
         default: ""
         }

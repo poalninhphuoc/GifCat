@@ -61,7 +61,7 @@ struct ShortcutHelp: View {
         (String(localized: "Với ảnh đã chọn"), [("⌘K", String(localized: "Tạo sticker")), ("⇧⌘P", String(localized: "Đẩy lên Telegram")),
                              ("⇧⌘R", String(localized: "Hiện trong Finder")), ("⌫", String(localized: "Xoá (có hỏi lại)"))]),
         (String(localized: "Lọc và mở"), [("⌘1 … ⌘4", String(localized: "Tất cả / chưa sticker / có sticker / đã đẩy")),
-                       ("⌘5 … ⌘8", String(localized: "Các mục video gốc")), ("⌘F", String(localized: "Tìm theo tên")), ("⌘R", String(localized: "Làm mới")),
+                       ("⌘5 … ⌘8", String(localized: "Các mục video gốc")), ("⌘9", String(localized: "Nghi trùng")), ("⌘F", String(localized: "Tìm theo tên")), ("⌘R", String(localized: "Làm mới")),
                        ("⌘,", String(localized: "Cài đặt Telegram")), ("⌘B", String(localized: "Thu gọn thanh bên")), ("⌘/", String(localized: "Bảng này"))]),
     ]
 

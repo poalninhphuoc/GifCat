@@ -6,8 +6,10 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 swiftc -parse-as-library -typecheck app/*.swift
-swiftc app/XDownload.swift app/Store.swift app/Telegram.swift tests/main.swift -o "$tmp/unit"
-"$tmp/unit"
+swiftc app/XDownload.swift app/Store.swift app/Telegram.swift app/Similar.swift tests/main.swift -o "$tmp/unit"
+# Bản đổi cỡ và giảm khung của một GIF mẫu, để thử dò nghi trùng
+ffmpeg -v error -y -i app/samples/mau-1.gif -vf "fps=8,scale=160:-1" "$tmp/nho.gif"
+SMALL_GIF="$tmp/nho.gif" "$tmp/unit"
 
 # Một file hỏng không được chặn file tốt
 mkdir -p "$tmp/mp4" "$tmp/gif"

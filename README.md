@@ -18,7 +18,7 @@ App macOS để tải video, chuyển thành GIF, làm video sticker và đẩy 
 - Quản lý gói sticker: tạo, đổi tên, xoá gói; gỡ, đổi emoji, đưa sticker lên đầu.
 - Tự chọn đoạn và khung hình cần cắt.
 - Đẩy sticker lên gói Telegram, có chế độ quẹt để duyệt nhanh.
-- Lọc, tìm, phát hiện video trùng; xoá thì vào Thùng rác.
+- Lọc, tìm, phát hiện video trùng và GIF nghi trùng (cùng clip khác cỡ hoặc bị cắt ngắn); xoá thì vào Thùng rác.
 - Giao diện tiếng Việt và tiếng Anh, theo ngôn ngữ của máy.
 - Có sẵn vài GIF mèo mẫu ở lần mở đầu tiên, xoá được như ảnh thường.
 

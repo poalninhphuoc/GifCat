@@ -49,7 +49,7 @@ struct Item: Identifiable, Hashable {
 }
 
 enum Section: Hashable {
-    case all, noSticker, hasSticker, pushed
+    case all, noSticker, hasSticker, pushed, similar
     case videos, videosDone, videosNew, videosDup
     case packs, settings
     case category(String)
@@ -60,6 +60,7 @@ enum Section: Hashable {
         case .noSticker: String(localized: "Chưa làm sticker")
         case .hasSticker: String(localized: "Đã có sticker")
         case .pushed: String(localized: "Đã đẩy Telegram")
+        case .similar: String(localized: "Nghi trùng")
         case .videos: String(localized: "Tất cả video")
         case .videosDone: String(localized: "Xoá được (đã có GIF)")
         case .videosNew: String(localized: "Chưa chuyển GIF")
@@ -75,6 +76,7 @@ enum Section: Hashable {
         case .noSticker: "circle.dashed"
         case .hasSticker: "face.smiling"
         case .pushed: "paperplane"
+        case .similar: "rectangle.on.rectangle"
         case .videos: "film.stack"
         case .videosDone: "trash"
         case .videosNew: "sparkles"
@@ -84,7 +86,7 @@ enum Section: Hashable {
         case .category: "tag"
         }
     }
-    static let numbered: [Section] = [.all, .noSticker, .hasSticker, .pushed, .videos, .videosDone, .videosNew, .videosDup]
+    static let numbered: [Section] = [.all, .noSticker, .hasSticker, .pushed, .videos, .videosDone, .videosNew, .videosDup, .similar]
     /// Màn riêng, không phải danh sách file.
     var isPage: Bool { self == .packs || self == .settings }
     var isVideo: Bool { [.videos, .videosDone, .videosNew, .videosDup].contains(self) }
@@ -143,6 +145,18 @@ func sameContent(_ items: [Item], cache: [String: String]) -> ([[Item]], [String
     return (out, hashes)
 }
 
+/// Các nhóm GIF nhìn giống nhau, kèm bảng vân tay để dùng lại.
+func lookAlike(_ items: [Item], cache: [String: [Similar.Frame]]) -> ([[Item]], [String: [Similar.Frame]]) {
+    var prints: [String: [Similar.Frame]] = [:] // chỉ giữ vân tay của các file còn đó
+    let all = items.map { item -> [Similar.Frame] in
+        let key = "\(item.url.path)|\(item.size)|\(item.date.timeIntervalSince1970)"
+        let p = cache[key] ?? Similar.fingerprint(item.url)
+        prints[key] = p
+        return p
+    }
+    return (Similar.groups(all, names: items.map(\.name)).map { $0.map { items[$0] } }, prints)
+}
+
 /// Yêu cầu xoá đang chờ người dùng xác nhận.
 struct Deletion: Identifiable {
     let id = UUID()
@@ -156,6 +170,8 @@ final class Model: ObservableObject {
     @Published var gifs: [Item] = []
     @Published var videos: [Item] = []
     @Published var duplicates: [[Item]] = []
+    /// Các nhóm GIF nhìn giống nhau; đứng đầu mỗi nhóm là bản nên giữ.
+    @Published var similar: [[Item]] = []
     @Published var stickers: Set<String> = []
     @Published var pushed: Set<String> = []
     @Published var known: Set<String> = []
@@ -210,6 +226,11 @@ final class Model: ObservableObject {
     let store = Store(dir("gitcat.db"))
     private var hashes: [String: String] = [:]
     private var ratios: [String: CGFloat] = [:]
+    /// Vân tay GIF, ghi ra file để lần mở sau khỏi tính lại.
+    private var prints = (try? JSONDecoder().decode([String: [Similar.Frame]].self, from: Data(contentsOf: dir("similar.json")))) ?? [:]
+    private var similarTask: Task<Void, Never>?
+    private var similarScan = 0
+    private var held = 0
     private var scan = 0
 
     init() {
@@ -256,6 +277,7 @@ final class Model: ObservableObject {
         reloadCategories()
         stickers = Set(files("sticker", "webm").map(\.baseName))
         refreshDuplicates()
+        refreshSimilar()
         let alive = Set((gifs + videos).map(\.url))
         picked.formIntersection(alive)
         if let d = detail { detail = gifs.first { $0.url == d.url } }
@@ -284,6 +306,53 @@ final class Model: ObservableObject {
         }
     }
 
+    /// So hình các GIF ở luồng nền; vân tay đã tính thì dùng lại.
+    @discardableResult
+    private func refreshSimilar() -> Task<Void, Never> {
+        let alive = Set(gifs.map(\.url))
+        similar = similar.map { $0.filter { alive.contains($0.url) } }.filter { $0.count > 1 }
+        similarScan += 1
+        let current = similarScan, previous = similarTask
+        let task = Task {
+            await previous?.value // không quét chồng nhau, lượt sau dùng được vân tay lượt trước
+            guard current == similarScan else { return } // đã có lượt đọc mới hơn
+            let items = gifs.sorted { $0.date < $1.date }, cache = prints
+            let (groups, found) = await Task.detached(priority: .utility) {
+                let (groups, found) = lookAlike(items, cache: cache)
+                if Set(found.keys) != Set(cache.keys) { try? JSONEncoder().encode(found).write(to: dir("similar.json"), options: .atomic) }
+                return (groups, found)
+            }.value
+            prints = found
+            guard current == similarScan else { return }
+            // Nên giữ: đã đẩy Telegram, rồi đã có sticker, rồi bản cũ nhất
+            similar = groups.map { group in
+                let rank = { (i: Item) in self.pushed.contains(i.name) ? 0 : self.stickers.contains(i.name) ? 1 : 2 }
+                return group.sorted { rank($0) == rank($1) ? $0.date < $1.date : rank($0) < rank($1) }
+            }
+        }
+        similarTask = task
+        return task
+    }
+
+    /// Trong các GIF vừa làm, cái nào nhìn giống một ảnh đã có (hoặc giống nhau thì giữ lại cái đầu).
+    private func suspects(_ names: Set<String>) async -> Set<String> {
+        // Có lượt đọc mới chen vào thì đợi lượt đó
+        var seen = 0
+        repeat { let task = refreshSimilar(); seen = similarScan; await task.value } while seen != similarScan
+        var out: Set<String> = []
+        for group in similar {
+            let new = group.filter { names.contains($0.name) }
+            out.formUnion((new.count == group.count ? Array(new.dropFirst()) : new).map(\.name))
+        }
+        return out
+    }
+
+    /// Chọn mọi bản trừ bản đầu mỗi nhóm, để người dùng xem lại rồi mới xoá.
+    func selectExtras() {
+        multi = true
+        picked = Set(similar.flatMap { $0.dropFirst() }.map(\.url))
+    }
+
     func hasGif(_ name: String) -> Bool { FileManager.default.fileExists(atPath: dir("gif/\(name).gif").path) }
 
     var waiting: Int {
@@ -300,6 +369,7 @@ final class Model: ObservableObject {
         case .noSticker: return gifs.filter { !stickers.contains($0.name) }
         case .hasSticker: return gifs.filter { stickers.contains($0.name) }
         case .pushed: return gifs.filter { pushed.contains($0.name) }
+        case .similar: return similar.flatMap { $0 }
         case .videos: return videos
         case .videosDone: return videos.filter { done.contains($0.name) }
         case .videosNew: return videos.filter { !done.contains($0.name) }
@@ -328,7 +398,7 @@ final class Model: ObservableObject {
         }
         if let since { list = list.filter { $0.date >= since } }
         // Màn Trùng nhau giữ nguyên thứ tự theo nhóm
-        if section == .videosDup { return list }
+        if section == .videosDup || section == .similar { return list }
         return list.sorted { a, b in
             switch sort {
             case .newest: a.date > b.date
@@ -342,6 +412,13 @@ final class Model: ObservableObject {
     /// `visible` cắt thành các mốc thời gian (danh sách đã xếp theo ngày nên chỉ cần gom các mục liền nhau).
     var groups: [TimeGroup] {
         let list = visible
+        if section == .similar {
+            return similar.enumerated().compactMap { n, group in
+                let urls = Set(group.map(\.url))
+                let items = list.filter { urls.contains($0.url) }
+                return items.isEmpty ? nil : TimeGroup(id: String(localized: "Nhóm \(n + 1)"), items: items)
+            }
+        }
         guard sort == .newest || sort == .oldest else { return [TimeGroup(id: "", items: list)] }
         var out: [TimeGroup] = []
         for item in list {
@@ -703,32 +780,49 @@ final class Model: ObservableObject {
                 try Task.checkCancellation()
                 stop = nil
                 busy = false
+                held = 0
                 link = ""
                 start(.gif)
                 reload()
-                let finish: @MainActor () -> Void = {
-                    let made = got.map { dir("gif/\($0.baseName).gif") }
-                    if self.autoPush { self.makeStickers(made, continuing: true) }
-                    else {
-                        let names = Set(got.map(\.baseName))
-                        self.section = .all
-                        self.picked = Set(self.gifs.filter { names.contains($0.name) }.map(\.url))
-                        self.status = String(localized: "Đã tải và chuyển \(got.count) GIF.")
-                    }
-                }
                 run("mp42gif.sh", [], env: ["MAXMB": "\(maxMB)"], total: waiting, failure: {
                     // Lỗi ở video khác thì vẫn làm tiếp với các video vừa tải, và giữ lời báo lỗi
                     guard !self.cancelled, got.allSatisfy({ self.hasGif($0.baseName) }) else { return }
-                    let error = self.status
-                    finish()
-                    if !self.autoPush { self.status = error }
-                }, then: finish)
+                    self.afterFetch(got, error: self.status)
+                }, then: { self.afterFetch(got) })
             } catch {
                 stop = nil
                 Task.isCancelled ? showCancelled() : fail(error.localizedDescription)
             }
         }
         stop = { task.cancel() }
+    }
+
+    /// Tải và chuyển xong: so với ảnh đã có. Bản nghi trùng thì không tự đẩy.
+    private func afterFetch(_ got: [URL], error: String? = nil) {
+        let names = Set(got.map(\.baseName))
+        busy = true // khoá trong lúc so, khỏi chen việc khác
+        status = String(localized: "Đang so với ảnh đã có…")
+        Task {
+            let same = await suspects(names)
+            busy = false
+            if autoPush {
+                let send = got.filter { !same.contains($0.baseName) }.map { dir("gif/\($0.baseName).gif") }
+                if same.isEmpty { makeStickers(send, continuing: true); return }
+                if !send.isEmpty {
+                    held = same.count
+                    makeStickers(send, continuing: true)
+                    return
+                }
+                progress = Progress4()
+            }
+            section = .all
+            picked = Set(gifs.filter { names.contains($0.name) }.map(\.url))
+            status = String(localized: "Đã tải và chuyển \(got.count) GIF.")
+            if !same.isEmpty {
+                status += String(localized: " \(same.count) GIF nghi trùng, xem mục Nghi trùng.")
+            }
+            if let error { status = error }
+        }
     }
 
     /// Làm một sticker cho hàng đợi quẹt (không tự đẩy, việc đẩy do hàng đợi lo).
@@ -916,6 +1010,10 @@ final class Model: ObservableObject {
             } catch {
                 progress.failed = true
                 status = String(localized: "Đẩy được \(done)/\(new.count). Lỗi: \(error.localizedDescription)")
+            }
+            if held > 0 {
+                status += String(localized: " Giữ lại \(held) GIF nghi trùng, xem mục Nghi trùng.")
+                held = 0
             }
             stop = nil
             busy = false

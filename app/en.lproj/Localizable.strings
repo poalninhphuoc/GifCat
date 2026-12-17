@@ -255,3 +255,11 @@
 "Đã huỷ." = "Cancelled.";
 "Đã huỷ. Đẩy được %lld/%lld." = "Cancelled. Pushed %lld/%lld.";
 "Telegram bảo gửi chậm lại, đợi %lld giây…" = "Telegram asked to slow down, waiting %lld s…";
+"Nghi trùng" = "Look-alikes";
+"Nhóm %lld" = "Group %lld";
+"Đang so với ảnh đã có…" = "Comparing with your library…";
+" %lld GIF nghi trùng, xem mục Nghi trùng." = " %lld GIFs look like duplicates, see Look-alikes.";
+" Giữ lại %lld GIF nghi trùng, xem mục Nghi trùng." = " Held back %lld possible duplicates, see Look-alikes.";
+"Chọn bản thừa" = "Select extras";
+"Chọn mọi bản trừ bản đầu mỗi nhóm" = "Select all but the first of each group";
+"Không thấy GIF nào nhìn giống nhau." = "No GIFs look alike.";

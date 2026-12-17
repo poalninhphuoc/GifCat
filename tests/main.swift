@@ -56,6 +56,20 @@ check(store.members("Cún") == ["meo"], "đổi tên loại giữ ảnh trong lo
 store.removeCategory("Cún")
 check(store.categories().isEmpty && store.members("Cún").isEmpty, "xoá loại bỏ cả nhãn")
 
+// MARK: GIF nghi trùng
+
+let samples = URL(fileURLWithPath: "app/samples")
+let prints = (1...5).map { Similar.fingerprint(samples.appendingPathComponent("mau-\($0).gif")) }
+check(prints.allSatisfy { !$0.isEmpty } && Similar.groups(prints).isEmpty, "các GIF khác nhau không bị gom")
+let cut = Array(prints[0].dropFirst(prints[0].count / 2))
+check(Similar.groups(prints + [cut]) == [[0, 5]], "bản cắt ngắn gom với bản gốc")
+check(Similar.groups([prints[0], cut], names: ["meo", "meo-cat154551"]).isEmpty, "đoạn tự cắt không bị coi là trùng với ảnh gốc")
+check(Similar.groups([prints[0], cut], names: ["meo", "khac-cat154551"]) == [[0, 1]], "đoạn cắt của ảnh khác vẫn bị dò")
+if let small = ProcessInfo.processInfo.environment["SMALL_GIF"] {
+    let resized = Similar.fingerprint(URL(fileURLWithPath: small))
+    check(Similar.groups(prints + [resized]) == [[0, 5]], "bản đổi cỡ gom với bản gốc")
+}
+
 // MARK: Telegram bận
 
 final class Fake: URLProtocol {
