@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 struct AppError: LocalizedError {
     let message: String
@@ -32,7 +33,9 @@ enum XDownload {
         let text = link.trimmingCharacters(in: .whitespacesAndNewlines)
         if let id = tweetID(text) { return try await tweet(id, session: session) }
         if let u = URL(string: text), u.scheme == "https", u.pathExtension.lowercased() == "mp4" {
-            return [Media(url: u, thumb: nil, name: u.deletingPathExtension().lastPathComponent, label: "MP4")]
+            // Nhiều link cùng tên file (video.mp4…), nên thêm mã riêng của link để không bị coi là đã tải
+            let mark = SHA256.hash(data: Data(u.absoluteString.utf8)).prefix(4).map { String(format: "%02x", $0) }.joined()
+            return [Media(url: u, thumb: nil, name: "\(u.deletingPathExtension().lastPathComponent)-\(mark)", label: "MP4")]
         }
         throw AppError(String(localized: "Link không đúng. Dán link bài đăng X (…/status/…) hoặc link .mp4."))
     }

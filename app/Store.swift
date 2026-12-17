@@ -1,7 +1,7 @@
 import Foundation
 import SQLite3
 
-/// Sổ theo dõi trong gitcat.db: GIF nào đã có, sticker nào đã đẩy lên gói Telegram nào.
+/// Sổ theo dõi trong gitcat.db: GIF nào đã có, sticker nào đã đẩy lên gói Telegram nào, ảnh thuộc loại nào.
 final class Store {
     private var db: OpaquePointer?
 
@@ -11,6 +11,9 @@ final class Store {
         run("CREATE TABLE IF NOT EXISTS pushed(pack TEXT NOT NULL, name TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now','localtime')), PRIMARY KEY(pack, name))")
         // Mã sticker trên Telegram, để gỡ khỏi gói thì bỏ luôn dấu "đã đẩy" (bản cũ chưa có cột này)
         run("ALTER TABLE pushed ADD COLUMN uid TEXT")
+        // Loại do người dùng tự đặt. Một ảnh có thể thuộc nhiều loại.
+        run("CREATE TABLE IF NOT EXISTS category(name TEXT PRIMARY KEY)")
+        run("CREATE TABLE IF NOT EXISTS tag(category TEXT NOT NULL, gif TEXT NOT NULL, PRIMARY KEY(category, gif))")
     }
 
     deinit { sqlite3_close(db) }
@@ -43,4 +46,18 @@ final class Store {
     func renamePack(_ old: String, to new: String) { run("UPDATE OR REPLACE pushed SET pack = ? WHERE pack = ?", [new, old]) }
     func removePack(_ pack: String) { run("DELETE FROM pushed WHERE pack = ?", [pack]) }
     func pushedNames() -> Set<String> { Set(run("SELECT name FROM pushed")) }
+
+    func categories() -> [String] { run("SELECT name FROM category") }
+    func members(_ category: String) -> Set<String> { Set(run("SELECT gif FROM tag WHERE category = ?", [category])) }
+    func addCategory(_ name: String) { run("INSERT OR IGNORE INTO category(name) VALUES(?)", [name]) }
+    func renameCategory(_ old: String, to new: String) {
+        run("UPDATE category SET name = ? WHERE name = ?", [new, old])
+        run("UPDATE OR REPLACE tag SET category = ? WHERE category = ?", [new, old])
+    }
+    func removeCategory(_ name: String) {
+        run("DELETE FROM tag WHERE category = ?", [name])
+        run("DELETE FROM category WHERE name = ?", [name])
+    }
+    func addTag(_ gif: String, _ category: String) { run("INSERT OR IGNORE INTO tag(category, gif) VALUES(?, ?)", [category, gif]) }
+    func removeTag(_ gif: String, _ category: String) { run("DELETE FROM tag WHERE category = ? AND gif = ?", [category, gif]) }
 }

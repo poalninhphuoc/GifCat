@@ -52,6 +52,7 @@ enum Section: Hashable {
     case all, noSticker, hasSticker, pushed
     case videos, videosDone, videosNew, videosDup
     case packs, settings
+    case category(String)
 
     var title: String {
         switch self {
@@ -65,6 +66,7 @@ enum Section: Hashable {
         case .videosDup: String(localized: "Trùng nhau")
         case .packs: String(localized: "Gói sticker")
         case .settings: String(localized: "Cài đặt Telegram")
+        case .category(let name): name
         }
     }
     var icon: String {
@@ -79,6 +81,7 @@ enum Section: Hashable {
         case .videosDup: "square.on.square"
         case .packs: "shippingbox"
         case .settings: "gearshape"
+        case .category: "tag"
         }
     }
     static let numbered: [Section] = [.all, .noSticker, .hasSticker, .pushed, .videos, .videosDone, .videosNew, .videosDup]
@@ -138,6 +141,10 @@ final class Model: ObservableObject {
     @Published var stickers: Set<String> = []
     @Published var pushed: Set<String> = []
     @Published var known: Set<String> = []
+    /// Loại do người dùng đặt, và tên các ảnh trong từng loại.
+    @Published var categories: [String] = []
+    @Published var members: [String: Set<String>] = [:]
+    @Published var categoryDialog: CategoryDialog?
 
     @Published var section: Section = .all { didSet { if section != oldValue { multi = false; clearSelection() } } }
     /// Chế độ chọn nhiều: bấm ảnh nào tích ảnh đó.
@@ -221,6 +228,7 @@ final class Model: ObservableObject {
         for g in gifs { store.addGif(g.name) }
         known = store.gifNames().union(videos.map(\.name))
         pushed = store.pushedNames()
+        reloadCategories()
         stickers = Set(files("sticker", "webm").map(\.baseName))
         duplicates = findDuplicates(videos)
         let alive = Set((gifs + videos).map(\.url))
@@ -272,6 +280,7 @@ final class Model: ObservableObject {
         case .videosNew: return videos.filter { !done.contains($0.name) }
         case .videosDup: return duplicates.flatMap { $0 }
         case .packs, .settings: return []
+        case .category(let c): return gifs.filter { members[c]?.contains($0.name) == true }
         }
     }
 
@@ -404,7 +413,7 @@ final class Model: ObservableObject {
     /// Ảnh mà lệnh trên menu tác động: ảnh đang xem lớn, không thì các ảnh đã chọn.
     var targets: [Item] { detail.map { [$0] } ?? selection }
 
-    private var blocked: Bool { deletion != nil || !choices.isEmpty || showHelp || trim != nil }
+    private var blocked: Bool { deletion != nil || !choices.isEmpty || showHelp || trim != nil || categoryDialog != nil }
 
     func go(_ s: Section) {
         guard !blocked else { return }
@@ -567,9 +576,12 @@ final class Model: ObservableObject {
                 log = error.localizedDescription
             }
             let failed = code != 0 || log.contains("\nlỗi") || log.hasPrefix("lỗi") || log.contains("\nerror ") || log.hasPrefix("error ")
-            let last = log.split(separator: "\n").last.map(String.init) ?? ""
+            // Báo đúng các dòng lỗi; script chết giữa chừng thì lấy dòng cuối
+            let lines = log.split(separator: "\n").map(String.init)
+            let errors = lines.filter { $0.hasPrefix("lỗi") || $0.hasPrefix("error ") }
+            let message = errors.isEmpty ? lines.last ?? "" : errors.joined(separator: " · ")
             await MainActor.run {
-                if failed { self.fail(last); failure?(); return }
+                if failed { self.fail(message); failure?(); return }
                 self.busy = false
                 self.status = String(localized: "Xong.")
                 self.finishProgress()
@@ -641,7 +653,7 @@ final class Model: ObservableObject {
                 link = ""
                 start(.gif)
                 reload()
-                run("mp42gif.sh", [], env: ["MAXMB": "\(maxMB)"], total: waiting, then: {
+                let finish: @MainActor () -> Void = {
                     let made = got.map { dir("gif/\($0.baseName).gif") }
                     if self.autoPush { self.makeStickers(made, continuing: true) }
                     else {
@@ -650,7 +662,14 @@ final class Model: ObservableObject {
                         self.picked = Set(self.gifs.filter { names.contains($0.name) }.map(\.url))
                         self.status = String(localized: "Đã tải và chuyển \(got.count) GIF.")
                     }
-                })
+                }
+                run("mp42gif.sh", [], env: ["MAXMB": "\(maxMB)"], total: waiting, failure: {
+                    // Lỗi ở video khác thì vẫn làm tiếp với các video vừa tải, và giữ lời báo lỗi
+                    guard got.allSatisfy({ self.hasGif($0.baseName) }) else { return }
+                    let error = self.status
+                    finish()
+                    if !self.autoPush { self.status = error }
+                }, then: finish)
             } catch {
                 fail(error.localizedDescription)
             }
@@ -719,11 +738,15 @@ final class Model: ObservableObject {
             format: "\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased))\(minute: .twoDigits)\(second: .twoDigits)",
             timeZone: .current, calendar: .current))
         let made = "\(item.name)-cat\(stamp)"
-        var env = ["START": String(format: "%.3f", cut.start), "LEN": String(format: "%.3f", cut.length), "OUT": made]
+        var env = ["START": String(format: "%.3f", cut.start), "LEN": String(format: "%.3f", cut.length), "OUT": made,
+                   "SPEED": String(format: "%.3f", cut.speed), "MAXMB": "\(maxMB)"]
         env["CROP"] = cut.crop
         if let e = emojiByName[item.name] { setEmoji(e, for: made) }
         start(.sticker, plan: push ? [.sticker, .push] : [.sticker])
         run("sticker.sh", ["gif/\(item.name).gif"], env: env, total: 1, then: {
+            // Đoạn cắt thuộc cùng loại với ảnh gốc
+            for c in self.categories where self.members[c]?.contains(item.name) == true { self.store.addTag(made, c) }
+            self.reloadCategories()
             self.deck = nil
             self.search = ""
             self.kind = .all

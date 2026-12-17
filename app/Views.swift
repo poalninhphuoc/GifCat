@@ -425,6 +425,29 @@ struct DetailView: View {
                     if m.pushed.contains(name) { Badge(text: String(localized: "Đã đẩy"), icon: "paperplane") }
                 }
                 .labelStyle(.iconOnly)
+                Text("Loại").foregroundStyle(.secondary)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 6)], alignment: .leading, spacing: 6) {
+                    ForEach(m.categories, id: \.self) { c in
+                        let on = m.members[c]?.contains(name) == true
+                        Button { m.toggleCategory(c, for: [name]) } label: {
+                            Label(c, systemImage: on ? "checkmark" : "tag").lineLimit(1).frame(maxWidth: .infinity)
+                                .padding(.vertical, 6).padding(.horizontal, 6)
+                                .background(.primary.opacity(on ? 0.16 : 0.04), in: RoundedRectangle(cornerRadius: 10))
+                                .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(on ? Color.ring : .primary.opacity(0.1)) }
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(c)
+                        .contextMenu { CategoryActions(m: m, name: c) }
+                    }
+                    Button { m.categoryDialog = .new(tagging: [name]) } label: {
+                        Label("Loại mới…", systemImage: "plus").lineLimit(1).frame(maxWidth: .infinity)
+                            .padding(.vertical, 6).padding(.horizontal, 6)
+                            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [3])).opacity(0.4) }
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
                 Text("Emoji cho sticker này").foregroundStyle(.secondary)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 36), spacing: 6)], alignment: .leading, spacing: 6) {
                     ForEach(quick, id: \.self) { e in

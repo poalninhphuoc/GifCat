@@ -45,6 +45,7 @@ struct ContentView: View {
                 }
             }
         }
+        .modifier(CategoryDialogs(m: m))
         .toolbar(removing: .title)
         .tint(.smoke)
         .sheet(isPresented: Binding(get: { !m.choices.isEmpty }, set: { if !$0 { m.choices = [] } })) {
@@ -118,6 +119,10 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     head(String(localized: "Thư viện"))
                     ForEach([Section.all, .noSticker, .hasSticker, .pushed], id: \.self) { sideRow($0) }
+                    categoryHead
+                    ForEach(m.categories, id: \.self) { c in
+                        sideRow(.category(c)).contextMenu { CategoryActions(m: m, name: c) }
+                    }
                     head(String(localized: "Video gốc"))
                     ForEach([Section.videos, .videosDone, .videosNew, .videosDup], id: \.self) { sideRow($0) }
                 }
@@ -206,6 +211,32 @@ struct ContentView: View {
     @ViewBuilder private func head(_ text: String) -> some View {
         if small { Divider().frame(width: 28).padding(.vertical, 8).frame(maxWidth: .infinity) }
         else { Text(text).font(.caption.bold()).foregroundStyle(.secondary).padding(.top, 12).padding(.leading, 8) }
+    }
+
+    @ViewBuilder private var categoryHead: some View {
+        if small {
+            head("")
+            Button { m.categoryDialog = .new(tagging: []) } label: {
+                Image(systemName: "plus").frame(maxWidth: .infinity).padding(.vertical, 6).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .tip(String(localized: "Loại mới…"), .trailing)
+        } else {
+            HStack {
+                head(String(localized: "Loại"))
+                Spacer()
+                Button { m.categoryDialog = .new(tagging: []) } label: {
+                    Image(systemName: "plus").frame(width: 24, height: 18).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .padding(.top, 12)
+                .padding(.trailing, 4)
+                .help("Loại mới…")
+                .accessibilityLabel("Loại mới…")
+            }
+        }
     }
 
     private func sideRow(_ s: Section) -> some View {
@@ -323,7 +354,7 @@ struct ContentView: View {
             .frame(width: 150)
             .glassEffect()
             Menu {
-                Picker("Loại", selection: $m.kind) { ForEach(KindFilter.allCases, id: \.self) { Text(LocalizedStringKey($0.rawValue)).tag($0) } }
+                Picker("Nguồn", selection: $m.kind) { ForEach(KindFilter.allCases, id: \.self) { Text(LocalizedStringKey($0.rawValue)).tag($0) } }
                 Picker("Ngày", selection: $m.period) { ForEach(DateFilter.allCases, id: \.self) { Text(LocalizedStringKey($0.rawValue)).tag($0) } }
                 Picker("Xếp", selection: $m.sort) { ForEach(SortOrder.allCases, id: \.self) { Text(LocalizedStringKey($0.rawValue)).tag($0) } }
             } label: {
@@ -458,6 +489,7 @@ struct ContentView: View {
         Button { m.detail = item } label: { Label("Xem lớn", systemImage: "eye") }
         Button { m.pushItems(targets) } label: { Label("Đẩy sticker lên Telegram", systemImage: "paperplane") }.disabled(m.busy)
         Button { m.makeStickers(targets.map(\.url)) } label: { Label("Tạo sticker", systemImage: "face.smiling") }.disabled(m.busy)
+        Menu { CategoryMenu(m: m, names: targets.map(\.name)) } label: { Label("Gắn loại", systemImage: "tag") }
         Button { m.openTrim(item.name) } label: { Label("Cắt đoạn làm sticker…", systemImage: "scissors") }
             .disabled(m.busy || !FileManager.default.fileExists(atPath: dir("mp4/\(item.name).mp4").path))
         Button { NSWorkspace.shared.activateFileViewerSelecting(targets.map(\.url)) } label: { Label("Hiện trong Finder", systemImage: "folder") }
@@ -505,8 +537,16 @@ struct ContentView: View {
         return ContentUnavailableView(
             filtered ? String(localized: "Không có mục khớp bộ lọc") : String(localized: "Chưa có gì ở đây"),
             systemImage: filtered ? "line.3.horizontal.decrease.circle" : m.section.icon,
-            description: Text(m.section == .all && !filtered ? String(localized: "Dán link hoặc kéo video mp4 vào cửa sổ này.") : ""))
+            description: Text(filtered ? "" : emptyHint))
             .padding(.top, 60)
+    }
+
+    private var emptyHint: String {
+        switch m.section {
+        case .all: String(localized: "Dán link hoặc kéo video mp4 vào cửa sổ này.")
+        case .category: String(localized: "Ở màn Tất cả, bấm Chọn nhiều, tích ảnh rồi bấm Gắn loại.")
+        default: ""
+        }
     }
 
     // MARK: Thanh chọn nhiều
@@ -524,6 +564,9 @@ struct ContentView: View {
                 Group {
                     dockButton("Tạo sticker", "face.smiling", hint: "⌘K") { m.makeStickers(chosen.map(\.url)) }
                     dockButton("Đẩy lên Telegram", "paperplane", hint: "⇧⌘P") { m.pushItems(chosen) }
+                    Menu { CategoryMenu(m: m, names: chosen.map(\.name)) } label: { Label("Gắn loại", systemImage: "tag").labelStyle(.iconOnly) }
+                        .fixedSize()
+                        .tip(String(localized: "Gắn loại"))
                     Menu { options } label: { Label("Tuỳ chọn", systemImage: "slider.horizontal.3").labelStyle(.iconOnly) }
                         .fixedSize()
                         .tip(String(localized: "Tuỳ chọn"))
