@@ -2,32 +2,6 @@ import SwiftUI
 import AppKit
 import AVFoundation
 
-extension Color {
-    /// Màu tự đổi theo chế độ sáng / tối.
-    init(light: UInt32, dark: UInt32) {
-        self.init(nsColor: NSColor(name: nil) { a in
-            let v = a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
-            return NSColor(srgbRed: CGFloat((v >> 16) & 0xff) / 255, green: CGFloat((v >> 8) & 0xff) / 255,
-                           blue: CGFloat(v & 0xff) / 255, alpha: 1)
-        })
-    }
-    static let smoke = Color(light: 0x4a4e57, dark: 0x747a86)     // nền nút chính
-    static let ring = Color(light: 0x4a4e57, dark: 0xe8e9ec)      // viền đang chọn
-}
-
-struct SmokeBackground: View {
-    var body: some View {
-        LinearGradient(colors: [Color(light: 0xf7f8f9, dark: 0x2a2c30), Color(light: 0xdfe1e4, dark: 0x18191c),
-                                Color(light: 0xeceef0, dark: 0x212327)],
-                       startPoint: .topLeading, endPoint: .bottomTrailing)
-            .ignoresSafeArea()
-    }
-}
-
-extension View {
-    func panel(_ radius: CGFloat = 18) -> some View { glassEffect(.regular, in: RoundedRectangle(cornerRadius: radius)) }
-}
-
 /// Ảnh chỉ để nhìn: không giành cú bấm / kéo của thẻ chứa nó.
 final class PassiveImageView: NSImageView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -71,78 +45,6 @@ struct GifView: NSViewRepresentable {
         let run = animates && context.environment.appearsActive
         if v.animates != run { v.animates = run }
     }
-}
-
-struct Badge: View {
-    let text: String
-    let icon: String
-    var on = true
-    var body: some View {
-        Label(text, systemImage: icon)
-            .font(.caption)
-            .lineLimit(1)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(on ? AnyShapeStyle(.primary.opacity(0.12)) : AnyShapeStyle(.clear), in: Capsule())
-            .overlay { if !on { Capsule().strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [3])).opacity(0.4) } }
-            .foregroundStyle(on ? .primary : .secondary)
-    }
-}
-
-// MARK: Nhãn hiện ngay khi rê vào nút
-
-private struct Tip: ViewModifier {
-    let text: String
-    let edge: Edge
-    @State private var hover = false
-
-    func body(content: Content) -> some View {
-        content
-            .onHover { hover = $0 }
-            .overlay(alignment: alignment) {
-                if hover {
-                    // Khung 0 điểm đặt ở mép nút, nhãn tràn ra phía ngoài nên không đè lên nút
-                    Text(text)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(.black.opacity(0.88), in: RoundedRectangle(cornerRadius: 7))
-                        .fixedSize()
-                        .frame(width: sideways ? 0 : nil, height: sideways ? nil : 0, alignment: inward)
-                        .offset(x: edge == .leading ? -8 : edge == .trailing ? 8 : 0,
-                                y: edge == .top ? -6 : edge == .bottom ? 6 : 0)
-                        .allowsHitTesting(false)
-                }
-            }
-            .zIndex(hover ? 1 : 0)
-            .accessibilityLabel(text)
-    }
-
-    private var sideways: Bool { edge == .leading || edge == .trailing }
-
-    /// Cạnh của nhãn áp vào nút: ngược với phía nhãn nằm.
-    private var inward: Alignment {
-        switch edge {
-        case .top: .bottom
-        case .bottom: .top
-        case .leading: .trailing
-        case .trailing: .leading
-        }
-    }
-
-    private var alignment: Alignment {
-        switch edge {
-        case .top: .top
-        case .bottom: .bottom
-        case .leading: .leading
-        case .trailing: .trailing
-        }
-    }
-}
-
-extension View {
-    func tip(_ text: String, _ edge: Edge = .top) -> some View { modifier(Tip(text: text, edge: edge)) }
 }
 
 // MARK: Lưới GIF
@@ -232,15 +134,7 @@ struct Card: View {
     private var actions: some View {
         HStack(spacing: 4) {
             ForEach(CardAction.allCases, id: \.self) { action in
-                Button { act(action) } label: {
-                    Image(systemName: action.icon)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 28, height: 28)
-                        .background(.black.opacity(0.65), in: Circle())
-                        .contentShape(Circle())
-                }
-                .buttonStyle(PressStyle())
+                OverlayButton(icon: action.icon) { act(action) }
                 .disabled(busy)
                 .tip(action.help)
             }
@@ -254,8 +148,7 @@ struct Card: View {
             .font(.caption2.weight(.medium))
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
-            .foregroundStyle(.white)
-            .background(.black.opacity(0.62), in: Capsule())
+            .hud()
             .padding(6)
     }
 }
@@ -328,7 +221,6 @@ struct DetailView: View {
     @ObservedObject var m: Model
     let item: Item
     @AppStorage("detailInfo") private var showInfo = false
-    private let quick = ["😺", "😂", "😍", "😎", "😭", "🔥", "👍"]
 
     var body: some View {
         HStack(spacing: 0) {
@@ -342,11 +234,11 @@ struct DetailView: View {
             .overlay(alignment: .bottom) {
                 if m.busy || !m.progress.planned.isEmpty {
                     HStack(spacing: 8) {
-                        Text(m.status).font(.callout).foregroundStyle(.white).lineLimit(2)
+                        Text(m.status).font(.callout).lineLimit(2)
                         CancelButton(m: m)
                     }
                         .padding(.horizontal, 12).padding(.vertical, 6)
-                        .background(.black.opacity(0.65), in: Capsule())
+                        .hud()
                         .padding(12)
                 }
             }
@@ -363,15 +255,7 @@ struct DetailView: View {
     }
 
     private func arrow(_ step: Int, _ icon: String, _ help: String) -> some View {
-        Button { m.stepDetail(step) } label: {
-            Image(systemName: icon)
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(.white)
-                .frame(width: 40, height: 40)
-                .background(.black.opacity(0.55), in: Circle())
-                .contentShape(Circle())
-        }
-        .buttonStyle(PressStyle())
+        OverlayButton(icon: icon, size: 40) { m.stepDetail(step) }
         .opacity(m.canStep(step) ? 1 : 0.25)
         .disabled(!m.canStep(step))
         .tip(help)
@@ -435,9 +319,7 @@ struct DetailView: View {
                         Button { m.toggleCategory(c, for: [name]) } label: {
                             Label(c, systemImage: on ? "checkmark" : "tag").lineLimit(1).frame(maxWidth: .infinity)
                                 .padding(.vertical, 6).padding(.horizontal, 6)
-                                .background(.primary.opacity(on ? 0.16 : 0.04), in: RoundedRectangle(cornerRadius: 10))
-                                .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(on ? Color.ring : .primary.opacity(0.1)) }
-                                .contentShape(Rectangle())
+                                .selectable(on, in: RoundedRectangle(cornerRadius: 10))
                         }
                         .buttonStyle(.plain)
                         .help(c)
@@ -453,18 +335,8 @@ struct DetailView: View {
                 }
                 Text("Emoji cho sticker này").foregroundStyle(.secondary)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 36), spacing: 6)], alignment: .leading, spacing: 6) {
-                    ForEach(quick, id: \.self) { e in
-                        Button { m.setEmoji(e, for: name) } label: {
-                            Text(e).font(.title3)
-                                .frame(width: 36, height: 36)
-                                .background(.primary.opacity(m.emoji(for: name) == e ? 0.16 : 0.04),
-                                            in: RoundedRectangle(cornerRadius: 10))
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 10)
-                                        .strokeBorder(m.emoji(for: name) == e ? Color.ring : .primary.opacity(0.1))
-                                }
-                        }
-                        .buttonStyle(.plain)
+                    ForEach(quickEmojis, id: \.self) { e in
+                        EmojiButton(emoji: e, on: m.emoji(for: name) == e) { m.setEmoji(e, for: name) }
                     }
                 }
                 TextField("Emoji khác", text: Binding(
@@ -548,9 +420,8 @@ struct TelegramSettings: View {
     @State private var note = ""
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Cài đặt Telegram").font(.title2.bold())
+        ScrollPage(title: String(localized: "Cài đặt Telegram"), actions: {}) {
+            VStack(alignment: .leading, spacing: 14) {
                 box("Bot") {
                     row("Token bot") {
                         SecureField("", text: $m.token, prompt: Text("Dán token vào đây"))
@@ -592,11 +463,8 @@ struct TelegramSettings: View {
                 }
             }
             .frame(maxWidth: 620, alignment: .leading)
-            .padding(22)
-            .frame(maxWidth: .infinity)
         }
         .textFieldStyle(.roundedBorder)
-        .controlSize(.large)
         .onAppear { m.loadToken() }
     }
 
@@ -605,9 +473,7 @@ struct TelegramSettings: View {
             Text(head).font(.headline)
             content()
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(18)
-        .panel()
+        .card()
     }
 
     private func row(_ label: String, @ViewBuilder _ content: () -> some View) -> some View {
@@ -654,16 +520,5 @@ struct StepsBar: View {
         .padding(.horizontal, 16)
         .frame(height: 38)
         .panel(14)
-    }
-}
-
-/// Chỉ hiện khi đang có việc huỷ được.
-struct CancelButton: View {
-    @ObservedObject var m: Model
-
-    var body: some View {
-        if let stop = m.stop {
-            Button("Huỷ", action: stop).buttonStyle(.glass).controlSize(.small)
-        }
     }
 }

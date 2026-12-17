@@ -29,6 +29,15 @@ struct ContentView: View {
                 else { library }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .topTrailing) {
+                if let barTip, !covered {
+                    TipLabel(text: barTipText(barTip))
+                        .padding(.top, 4)
+                        .padding(.trailing, 12)
+                        .allowsHitTesting(false)
+                }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
         }
         .animation(.snappy(duration: 0.22), value: small)
         .overlay {
@@ -47,6 +56,17 @@ struct ContentView: View {
         }
         .modifier(CategoryDialogs(m: m))
         .toolbar(removing: .title)
+        // Thanh tiêu đề giống nhau ở mọi màn. Khi có lớp phủ thì thay bằng một món trong suốt:
+        // gỡ hết thì macOS thu thanh lại, cả giao diện bị nhảy.
+        .toolbar {
+            if covered {
+                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 28).accessibilityHidden(true) }
+                    .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .principal) { linkBar.frame(width: max(260, detailWidth - 250)) }
+                ToolbarItemGroup(placement: .primaryAction) { linkActions }
+            }
+        }
         .tint(.smoke)
         .sheet(isPresented: Binding(get: { !m.choices.isEmpty }, set: { if !$0 { m.choices = [] } })) {
             Chooser(items: m.choices, known: m.known) { chosen in
@@ -284,32 +304,19 @@ struct ContentView: View {
             .foregroundStyle(.secondary)
             if m.section.isVideo { videoList } else { grid }
         }
-        .padding(.horizontal, 18)
-        .padding(.top, 8)
+        .pagePadding()
         .safeAreaInset(edge: .bottom) {
             if m.multi || (m.section.isVideo && !m.selection.isEmpty) { dock.padding(.bottom, 14) }
         }
-        .overlay(alignment: .topTrailing) {
-            if let barTip {
-                Text(barTipText(barTip))
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(.black.opacity(0.88), in: RoundedRectangle(cornerRadius: 7))
-                    .padding(.top, 4)
-                    .padding(.trailing, 12)
-                    .allowsHitTesting(false)
-            }
-        }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
-        .toolbar {
-            // Màn xem ảnh / quẹt phủ lên cửa sổ thì cất thanh này đi
-            if m.detail == nil && m.deck == nil {
-                ToolbarItem(placement: .principal) { linkBar.frame(width: max(260, detailWidth - 250)) }
-                ToolbarItemGroup(placement: .primaryAction) { linkActions }
-            }
-        }
+    }
+
+    /// Màn xem ảnh / quẹt đang phủ lên cửa sổ.
+    private var covered: Bool { m.detail != nil || m.deck != nil }
+
+    /// Tải từ màn Cài đặt / Gói sticker thì về thư viện để thấy tiến độ.
+    private func startDownload() {
+        if m.section.isPage, !m.link.isEmpty { m.section = .all }
+        m.download()
     }
 
     private func barTipText(_ tip: LinkTip) -> String {
@@ -326,7 +333,7 @@ struct ContentView: View {
             TextField("Dán link video X hoặc .mp4 — bấm ⌘V là tải luôn", text: $m.link)
                 .textFieldStyle(.plain)
                 .focused($focus, equals: .link)
-                .onSubmit { m.download() }
+                .onSubmit { startDownload() }
         }
         .padding(.horizontal, 12)
     }
@@ -336,15 +343,13 @@ struct ContentView: View {
             Label("Tự đẩy Telegram", systemImage: autoPush ? "paperplane.fill" : "paperplane").labelStyle(.iconOnly)
         }
         .onHover { barTip = $0 ? .push : nil }
-        Button { m.download() } label: { Label("Tải về", systemImage: "arrow.down.circle.fill").labelStyle(.iconOnly) }
+        Button { startDownload() } label: { Label("Tải về", systemImage: "arrow.down.circle.fill").labelStyle(.iconOnly) }
             .disabled(m.link.isEmpty || m.busy)
             .onHover { barTip = $0 ? .download : nil }
     }
 
     var toolbar: some View {
-        HStack(spacing: 8) {
-            Text(m.section.title).font(.title2.bold()).lineLimit(1)
-            Spacer(minLength: 8)
+        PageHeader(title: m.section.title) {
             HStack(spacing: 5) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("Tìm theo tên", text: $m.search).textFieldStyle(.plain)

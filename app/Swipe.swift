@@ -269,13 +269,8 @@ struct SwipeView: View {
     private func controls(_ item: Item) -> some View {
         VStack(spacing: 12) {
             HStack(spacing: 6) {
-                ForEach(["😺", "😂", "😍", "😎", "😭", "🔥", "👍"], id: \.self) { e in
-                    Button { m.setEmoji(e, for: item.name) } label: {
-                        Text(e).font(.title3).frame(width: 36, height: 32)
-                            .background(.primary.opacity(m.emoji(for: item.name) == e ? 0.18 : 0),
-                                        in: RoundedRectangle(cornerRadius: 9))
-                    }
-                    .buttonStyle(.plain)
+                ForEach(quickEmojis, id: \.self) { e in
+                    EmojiButton(emoji: e, on: m.emoji(for: item.name) == e) { m.setEmoji(e, for: item.name) }
                 }
             }
             .padding(5)
@@ -317,14 +312,5 @@ struct SwipeView: View {
         } actions: {
             Button("Đóng") { m.deck = nil }.buttonStyle(.glassProminent)
         }
-    }
-}
-
-/// Nút lún xuống khi bấm.
-struct PressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.86 : 1)
-            .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
     }
 }

@@ -26,9 +26,8 @@ struct PacksView: View {
     private var locked: Bool { m.busy || loading || working }
 
     var body: some View {
-        ScrollView {
+        ScrollPage(title: String(localized: "Gói sticker"), actions: { headerActions }) {
             VStack(alignment: .leading, spacing: 14) {
-                header
                 if m.token.isEmpty {
                     Text("Chưa cài bot Telegram (mục Cài đặt Telegram).").foregroundStyle(.secondary)
                     Button("Cài đặt Telegram…") { m.section = .settings }.buttonStyle(.glass)
@@ -37,10 +36,7 @@ struct PacksView: View {
                     detail
                 }
             }
-            .padding(22)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .controlSize(.large)
         .onAppear {
             m.loadToken()
             refreshTitles()
@@ -60,16 +56,12 @@ struct PacksView: View {
         }
     }
 
-    private var header: some View {
-        HStack(spacing: 8) {
-            Text("Gói sticker").font(.title2.bold())
-            Spacer()
-            Button { ask(.new, "") } label: { Label("Gói mới", systemImage: "plus") }.buttonStyle(.glass)
-            Button { ask(.link, "") } label: { Label("Thêm bằng link", systemImage: "link") }.buttonStyle(.glass)
-                .disabled(m.token.isEmpty || locked)
-            Button { Task { await load() } } label: { Label("Tải lại", systemImage: "arrow.clockwise") }.buttonStyle(.glass)
-                .disabled(m.token.isEmpty || locked)
-        }
+    @ViewBuilder private var headerActions: some View {
+        Button { ask(.new, "") } label: { Label("Gói mới", systemImage: "plus") }.buttonStyle(.glass)
+        Button { ask(.link, "") } label: { Label("Thêm bằng link", systemImage: "link") }.buttonStyle(.glass)
+            .disabled(m.token.isEmpty || locked)
+        Button { Task { await load() } } label: { Label("Tải lại", systemImage: "arrow.clockwise") }.buttonStyle(.glass)
+            .disabled(m.token.isEmpty || locked)
     }
 
     private var chips: some View {
@@ -82,8 +74,7 @@ struct PacksView: View {
                             Text(title)
                         }
                         .padding(.horizontal, 12).padding(.vertical, 6)
-                        .background(Color.primary.opacity(selected == title ? 0.16 : 0.06), in: Capsule())
-                        .contentShape(Capsule())
+                        .selectable(selected == title, in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .disabled(working)
@@ -131,9 +122,7 @@ struct PacksView: View {
                 }
             }
         }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .panel()
+        .card()
     }
 
     private func cell(_ s: StickerSet.Sticker, first: Bool) -> some View {
