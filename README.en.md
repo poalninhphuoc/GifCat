@@ -15,6 +15,7 @@ A macOS app that downloads videos, turns them into GIFs and video stickers, and 
 - Paste an X post link or a `.mp4` link to download, or drop an mp4 into the window.
 - Convert videos to GIF, shrinking them until they fit the size limit you set.
 - Make Telegram video stickers (WEBM VP9, 512px long side, up to 3 seconds, 256KB).
+- Manage sticker packs: create, rename and delete packs; remove, re-emoji and reorder stickers.
 - Choose which part of the video and which frame to keep.
 - Push stickers to your Telegram pack, with a swipe mode for quick review.
 - Filter, search, find duplicate videos; deleted files go to the Trash.

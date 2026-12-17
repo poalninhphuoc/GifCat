@@ -15,6 +15,7 @@ App macOS để tải video, chuyển thành GIF, làm video sticker và đẩy 
 - Dán link bài đăng X hoặc link `.mp4` để tải, hoặc kéo video mp4 vào cửa sổ.
 - Chuyển video thành GIF, tự giảm cho đến khi vừa dung lượng tối đa đã chọn.
 - Làm video sticker đúng chuẩn Telegram (WEBM VP9, cạnh dài 512px, tối đa 3 giây, 256KB).
+- Quản lý gói sticker: tạo, đổi tên, xoá gói; gỡ, đổi emoji, đưa sticker lên đầu.
 - Tự chọn đoạn và khung hình cần cắt.
 - Đẩy sticker lên gói Telegram, có chế độ quẹt để duyệt nhanh.
 - Lọc, tìm, phát hiện video trùng; xoá thì vào Thùng rác.

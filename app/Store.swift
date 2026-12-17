@@ -9,6 +9,8 @@ final class Store {
         if sqlite3_open(file.path, &db) != SQLITE_OK { sqlite3_close(db); db = nil }
         run("CREATE TABLE IF NOT EXISTS gif(name TEXT PRIMARY KEY, added TEXT NOT NULL DEFAULT (datetime('now','localtime')))")
         run("CREATE TABLE IF NOT EXISTS pushed(pack TEXT NOT NULL, name TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now','localtime')), PRIMARY KEY(pack, name))")
+        // Mã sticker trên Telegram, để gỡ khỏi gói thì bỏ luôn dấu "đã đẩy" (bản cũ chưa có cột này)
+        run("ALTER TABLE pushed ADD COLUMN uid TEXT")
     }
 
     deinit { sqlite3_close(db) }
@@ -35,5 +37,10 @@ final class Store {
         !run("SELECT 1 FROM pushed WHERE pack = ? AND name = ?", [pack, name]).isEmpty
     }
     func hasPack(_ pack: String) -> Bool { !run("SELECT 1 FROM pushed WHERE pack = ? LIMIT 1", [pack]).isEmpty }
+    func setUID(_ uid: String, name: String, pack: String) { run("UPDATE pushed SET uid = ? WHERE pack = ? AND name = ?", [uid, pack, name]) }
+    func removeUID(_ uid: String, pack: String) { run("DELETE FROM pushed WHERE pack = ? AND uid = ?", [pack, uid]) }
+    func packTitles() -> [String] { run("SELECT DISTINCT pack FROM pushed ORDER BY pack") }
+    func renamePack(_ old: String, to new: String) { run("UPDATE OR REPLACE pushed SET pack = ? WHERE pack = ?", [new, old]) }
+    func removePack(_ pack: String) { run("DELETE FROM pushed WHERE pack = ?", [pack]) }
     func pushedNames() -> Set<String> { Set(run("SELECT name FROM pushed")) }
 }

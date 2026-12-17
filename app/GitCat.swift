@@ -17,6 +17,7 @@ struct ContentView: View {
             ZStack {
                 SmokeBackground()
                 if m.section == .settings { TelegramSettings(m: m) }
+                else if m.section == .packs { PacksView(m: m) }
                 else { library }
             }
         }
@@ -88,6 +89,7 @@ struct ContentView: View {
                     ForEach([Section.videos, .videosDone, .videosNew, .videosDup], id: \.self) { sideRow($0) }
                 }
             }
+            sideRow(.packs)
             sideRow(.settings)
             Button { m.showHelp = true } label: {
                 HStack(spacing: 8) {
@@ -126,7 +128,7 @@ struct ContentView: View {
                 Image(systemName: s.icon).frame(width: 18)
                 Text(s.title).lineLimit(1)
                 Spacer(minLength: 4)
-                if s != .settings {
+                if !s.isPage {
                     Text("\(m.items(in: s).count)").font(.callout).monospacedDigit().foregroundStyle(.secondary)
                 }
             }

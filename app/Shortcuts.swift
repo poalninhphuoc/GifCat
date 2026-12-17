@@ -27,7 +27,7 @@ struct AppCommands: Commands {
             }
         }
         CommandMenu("Ảnh") {
-            let none = m.busy || m.section.isVideo || m.section == .settings || m.targets.isEmpty
+            let none = m.busy || m.section.isVideo || m.section.isPage || m.targets.isEmpty
             Button("Xem lớn  (Space)") { m.openSelected() }.disabled(m.selection.isEmpty)
             Button("Tạo sticker") { m.makeStickers(m.targets.map(\.url)) }.keyboardShortcut("k").disabled(none)
             Button("Đẩy sticker lên Telegram") { m.pushItems(m.targets) }

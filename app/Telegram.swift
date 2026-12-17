@@ -1,7 +1,19 @@
 import Foundation
 import Security
 
-/// Gọi Bot API của Telegram để đưa video sticker (.webm) vào gói sticker.
+/// Một gói sticker đang nằm trên Telegram.
+struct StickerSet {
+    struct Sticker: Identifiable {
+        let id: String      // file_unique_id, không đổi
+        let fileID: String
+        let thumbID: String?
+        let emoji: String
+    }
+    let title: String
+    let stickers: [Sticker]
+}
+
+/// Gọi Bot API của Telegram: đưa video sticker (.webm) vào gói và quản lý gói.
 struct Telegram {
     let token: String
     var session: URLSession = .shared
@@ -76,9 +88,56 @@ struct Telegram {
         _ = try await call("setMyProfilePhoto", ["photo": #"{"type":"static","photo":"attach://f"}"#], file: jpg)
     }
 
-    /// Thêm vào gói; gói chưa có thì tạo. Trả về link gói.
-    func push(_ file: URL, user: Int, packTitle: String, emoji: String) async throws -> URL {
-        let name = Self.setName(packTitle, bot: try await botName())
+    // MARK: Quản lý gói (bot chỉ sửa được gói do chính nó tạo)
+
+    /// nil nếu gói chưa có trên Telegram.
+    func stickerSet(_ name: String) async throws -> StickerSet? {
+        let result: Any
+        do { result = try await call("getStickerSet", ["name": name]) }
+        catch let e as AppError where e.message.contains("STICKERSET_INVALID") { return nil }
+        guard let set = result as? [String: Any], let title = set["title"] as? String
+        else { throw AppError(String(localized: "Telegram trả về dữ liệu lạ.")) }
+        let stickers = (set["stickers"] as? [[String: Any]] ?? []).compactMap { s -> StickerSet.Sticker? in
+            guard let id = s["file_unique_id"] as? String, let file = s["file_id"] as? String else { return nil }
+            return .init(id: id, fileID: file, thumbID: (s["thumbnail"] as? [String: Any])?["file_id"] as? String,
+                         emoji: s["emoji"] as? String ?? "")
+        }
+        return StickerSet(title: title, stickers: stickers)
+    }
+
+    /// Tải một file (ảnh thu nhỏ của sticker) về bộ nhớ.
+    func download(_ fileID: String) async throws -> Data {
+        guard let info = try await call("getFile", ["file_id": fileID]) as? [String: Any],
+              let path = info["file_path"] as? String,
+              let url = URL(string: "https://api.telegram.org/file/bot\(token)/\(path)")
+        else { throw AppError(String(localized: "Telegram trả về dữ liệu lạ.")) }
+        do { return try await session.data(from: url).0 }
+        catch { throw AppError(String(localized: "Không kết nối được Telegram.")) } // không để lộ URL chứa token
+    }
+
+    func renameSet(_ name: String, title: String) async throws {
+        _ = try await call("setStickerSetTitle", ["name": name, "title": title])
+    }
+
+    func deleteSet(_ name: String) async throws {
+        _ = try await call("deleteStickerSet", ["name": name])
+    }
+
+    func deleteSticker(_ fileID: String) async throws {
+        _ = try await call("deleteStickerFromSet", ["sticker": fileID])
+    }
+
+    func setStickerEmoji(_ fileID: String, emoji: String) async throws {
+        let list = String(decoding: try JSONSerialization.data(withJSONObject: [emoji]), as: UTF8.self)
+        _ = try await call("setStickerEmojiList", ["sticker": fileID, "emoji_list": list])
+    }
+
+    func moveToFront(_ fileID: String) async throws {
+        _ = try await call("setStickerPositionInSet", ["sticker": fileID, "position": "0"])
+    }
+
+    /// Thêm vào gói `name`; gói chưa có thì tạo. Trả về link gói.
+    func push(_ file: URL, user: Int, name: String, packTitle: String, emoji: String) async throws -> URL {
         let sticker: [String: Any] = ["sticker": "attach://f", "format": "video", "emoji_list": [emoji]]
         func json(_ o: Any) throws -> String { String(decoding: try JSONSerialization.data(withJSONObject: o, options: .withoutEscapingSlashes), as: UTF8.self) }
         let exists: Bool

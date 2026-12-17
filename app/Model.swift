@@ -51,7 +51,7 @@ struct Item: Identifiable, Hashable {
 enum Section: Hashable {
     case all, noSticker, hasSticker, pushed
     case videos, videosDone, videosNew, videosDup
-    case settings
+    case packs, settings
 
     var title: String {
         switch self {
@@ -63,6 +63,7 @@ enum Section: Hashable {
         case .videosDone: String(localized: "Xoá được (đã có GIF)")
         case .videosNew: String(localized: "Chưa chuyển GIF")
         case .videosDup: String(localized: "Trùng nhau")
+        case .packs: String(localized: "Gói sticker")
         case .settings: String(localized: "Cài đặt Telegram")
         }
     }
@@ -76,10 +77,13 @@ enum Section: Hashable {
         case .videosDone: "trash"
         case .videosNew: "sparkles"
         case .videosDup: "square.on.square"
+        case .packs: "shippingbox"
         case .settings: "gearshape"
         }
     }
     static let numbered: [Section] = [.all, .noSticker, .hasSticker, .pushed, .videos, .videosDone, .videosNew, .videosDup]
+    /// Màn riêng, không phải danh sách file.
+    var isPage: Bool { self == .packs || self == .settings }
     var isVideo: Bool { [.videos, .videosDone, .videosNew, .videosDup].contains(self) }
 }
 
@@ -267,7 +271,7 @@ final class Model: ObservableObject {
         case .videosDone: return videos.filter { done.contains($0.name) }
         case .videosNew: return videos.filter { !done.contains($0.name) }
         case .videosDup: return duplicates.flatMap { $0 }
-        case .settings: return []
+        case .packs, .settings: return []
         }
     }
 
@@ -396,7 +400,7 @@ final class Model: ObservableObject {
         guard !blocked else { return }
         detail = nil
         deck = nil
-        if section == .settings { section = .all }
+        if section.isPage { section = .all }
         DispatchQueue.main.async { self.focusRequest = target }
     }
 
@@ -741,6 +745,12 @@ final class Model: ObservableObject {
 
     var packTitle: String { UserDefaults.standard.string(forKey: "packTitle") ?? "GifCat" }
     var defaultEmoji: String { UserDefaults.standard.string(forKey: "emoji") ?? "😺" }
+    /// Tên gói trên Telegram của gói đã đổi tên hoặc thêm bằng link.
+    var packNames: [String: String] {
+        get { UserDefaults.standard.dictionary(forKey: "packNames") as? [String: String] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: "packNames") }
+    }
+    func setName(for title: String, bot: String) -> String { packNames[title] ?? Telegram.setName(title, bot: bot) }
     func emoji(for name: String) -> String { emojiByName[name] ?? defaultEmoji }
 
     func setEmoji(_ emoji: String, for name: String) {
@@ -762,9 +772,15 @@ final class Model: ObservableObject {
                 for name in new {
                     progress.count = "\(done + 1)/\(new.count)"
                     status = String(localized: "Đang đẩy lên Telegram \(done + 1)/\(new.count)…")
-                    packURL = try await Telegram(token: token).push(
-                        dir("sticker/\(name).webm"), user: user, packTitle: title, emoji: emoji(for: name))
+                    let telegram = Telegram(token: token)
+                    let set = setName(for: title, bot: try await telegram.botName())
+                    packURL = try await telegram.push(
+                        dir("sticker/\(name).webm"), user: user, name: set, packTitle: title, emoji: emoji(for: name))
                     store.addPushed(name, pack: title)
+                    // Không đọc được mã sticker cũng không sao, sticker đã lên gói rồi
+                    if let uid = (try? await telegram.stickerSet(set))?.stickers.last?.id {
+                        store.setUID(uid, name: name, pack: title)
+                    }
                     pushed.insert(name)
                     done += 1
                 }
@@ -798,7 +814,7 @@ final class Model: ObservableObject {
         if deck != nil { return swipeKey(event) }
 
         // ⌘V: clipboard là link video thì tải luôn (trừ khi đang ở màn cài đặt)
-        if flags == .command, key == "v", section != .settings,
+        if flags == .command, key == "v", section.isPage == false,
            let text = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
            XDownload.tweetID(text) != nil || (text.hasPrefix("https://") && URL(string: text)?.pathExtension.lowercased() == "mp4") {
             if busy { status = String(localized: "Đang bận, đợi xong rồi dán lại.") }
@@ -810,7 +826,7 @@ final class Model: ObservableObject {
             if multi || !picked.isEmpty { multi = false; clearSelection(); return true }
             return false
         }
-        guard !typing, section != .settings else { return false }
+        guard !typing, section.isPage == false else { return false }
         if detail != nil {
             if flags.isEmpty, event.keyCode == 123 || event.keyCode == 124 { stepDetail(event.keyCode == 123 ? -1 : 1); return true }
             if flags.isEmpty, event.keyCode == 49 { detail = nil; return true } // Space đóng lại
