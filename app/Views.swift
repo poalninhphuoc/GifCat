@@ -89,13 +89,68 @@ struct Badge: View {
     }
 }
 
+// MARK: Nhãn hiện ngay khi rê vào nút
+
+private struct Tip: ViewModifier {
+    let text: String
+    let edge: Edge
+    @State private var hover = false
+
+    func body(content: Content) -> some View {
+        content
+            .onHover { hover = $0 }
+            .overlay(alignment: alignment) {
+                if hover {
+                    // Khung 0 điểm đặt ở mép nút, nhãn tràn ra phía ngoài nên không đè lên nút
+                    Text(text)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(.black.opacity(0.88), in: RoundedRectangle(cornerRadius: 7))
+                        .fixedSize()
+                        .frame(width: sideways ? 0 : nil, height: sideways ? nil : 0, alignment: inward)
+                        .offset(x: edge == .leading ? -8 : edge == .trailing ? 8 : 0,
+                                y: edge == .top ? -6 : edge == .bottom ? 6 : 0)
+                        .allowsHitTesting(false)
+                }
+            }
+            .zIndex(hover ? 1 : 0)
+            .accessibilityLabel(text)
+    }
+
+    private var sideways: Bool { edge == .leading || edge == .trailing }
+
+    /// Cạnh của nhãn áp vào nút: ngược với phía nhãn nằm.
+    private var inward: Alignment {
+        switch edge {
+        case .top: .bottom
+        case .bottom: .top
+        case .leading: .trailing
+        case .trailing: .leading
+        }
+    }
+
+    private var alignment: Alignment {
+        switch edge {
+        case .top: .top
+        case .bottom: .bottom
+        case .leading: .leading
+        case .trailing: .trailing
+        }
+    }
+}
+
+extension View {
+    func tip(_ text: String, _ edge: Edge = .top) -> some View { modifier(Tip(text: text, edge: edge)) }
+}
+
 // MARK: Lưới GIF
 
 enum CardAction: CaseIterable {
-    case view, push, sticker, delete
+    case push, sticker, delete
     var icon: String {
         switch self {
-        case .view: "eye"
         case .push: "paperplane.fill"
         case .sticker: "face.smiling"
         case .delete: "trash"
@@ -103,7 +158,6 @@ enum CardAction: CaseIterable {
     }
     var help: String {
         switch self {
-        case .view: String(localized: "Xem lớn")
         case .push: String(localized: "Đẩy lên Telegram")
         case .sticker: String(localized: "Tạo sticker")
         case .delete: String(localized: "Xoá…")
@@ -138,7 +192,7 @@ struct Card: View {
                 else if hasSticker { tag(String(localized: "Có sticker"), "face.smiling.inverse") }
             }
             .overlay(alignment: .topLeading) {
-                if picked || multi {
+                if multi {
                     Image(systemName: picked ? "checkmark.circle.fill" : "circle")
                         .font(.title3)
                         .symbolRenderingMode(.palette)
@@ -169,6 +223,7 @@ struct Card: View {
             .contentShape(RoundedRectangle(cornerRadius: 16))
             .help("\(item.name) · \(byteText(item.size))")
             .scaleEffect(hover ? 1.035 : 1)
+            .zIndex(hover ? 1 : 0)
             .animation(.snappy(duration: 0.18), value: hover)
             .animation(.snappy(duration: 0.18), value: picked)
             .onHover { hover = $0 }
@@ -186,8 +241,8 @@ struct Card: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(PressStyle())
-                .disabled(busy && action != .view)
-                .help(action.help)
+                .disabled(busy)
+                .tip(action.help)
             }
         }
         .padding(.top, 7)
@@ -195,6 +250,7 @@ struct Card: View {
 
     private func tag(_ text: String, _ icon: String) -> some View {
         Label(text, systemImage: icon)
+            .labelStyle(.iconOnly)
             .font(.caption2.weight(.medium))
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
@@ -271,35 +327,129 @@ struct VideoRow: View {
 struct DetailView: View {
     @ObservedObject var m: Model
     let item: Item
+    @AppStorage("detailInfo") private var showInfo = false
     private let quick = ["😺", "😂", "😍", "😎", "😭", "🔥", "👍"]
 
     var body: some View {
-        let name = item.name
-        let hasSticker = m.stickers.contains(name)
-        let pushedHere = m.store.isPushed(name, pack: m.packTitle)
-        let hasVideo = FileManager.default.fileExists(atPath: dir("mp4/\(name).mp4").path)
-
         HStack(spacing: 0) {
             ZStack {
                 Color.black
                 GifView(url: item.url).id(item.url.path + "\(item.date)")
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Text("GIF · \(byteText(item.size))").font(.title3.bold())
-                    Spacer()
-                    Button { m.detail = nil } label: { Image(systemName: "xmark") }
-                        .buttonStyle(.glass)
-                        .help("Đóng (Esc)")
+            .overlay(alignment: .leading) { arrow(-1, "chevron.left", String(localized: "Ảnh trước (←)")) }
+            .overlay(alignment: .trailing) { arrow(1, "chevron.right", String(localized: "Ảnh sau (→)")) }
+            .overlay(alignment: .bottom) {
+                if m.busy || !m.progress.planned.isEmpty {
+                    HStack(spacing: 8) {
+                        Text(m.status).font(.callout).foregroundStyle(.white).lineLimit(2)
+                        CancelButton(m: m)
+                    }
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(.black.opacity(0.65), in: Capsule())
+                        .padding(12)
                 }
-                Text(name).foregroundStyle(.secondary).lineLimit(2).truncationMode(.middle).textSelection(.enabled)
+            }
+
+            if showInfo { info }
+            Divider()
+            bar.zIndex(1)
+        }
+        .background(Color(light: 0xf1f2f4, dark: 0x1d1e22))
+        .clipShape(RoundedRectangle(cornerRadius: 24))
+        .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(.primary.opacity(0.12)) }
+        .shadow(radius: 30)
+        .padding(28)
+    }
+
+    private func arrow(_ step: Int, _ icon: String, _ help: String) -> some View {
+        Button { m.stepDetail(step) } label: {
+            Image(systemName: icon)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(.white)
+                .frame(width: 40, height: 40)
+                .background(.black.opacity(0.55), in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(PressStyle())
+        .opacity(m.canStep(step) ? 1 : 0.25)
+        .disabled(!m.canStep(step))
+        .tip(help)
+        .padding(12)
+    }
+
+    /// Thanh chức năng dọc bên phải.
+    private var bar: some View {
+        let name = item.name
+        let pushedHere = m.store.isPushed(name, pack: m.packTitle)
+        let hasVideo = FileManager.default.fileExists(atPath: dir("mp4/\(name).mp4").path)
+        return VStack(spacing: 6) {
+            tool(String(localized: "Đóng (Esc)"), "xmark") { m.detail = nil }
+            Divider().frame(width: 24)
+            tool(String(localized: "Thông tin") + "  (I)", showInfo ? "info.circle.fill" : "info.circle", on: showInfo) { showInfo.toggle() }
+            tool(pushedHere ? String(localized: "Đã đẩy lên gói này") : String(localized: "Đẩy sticker lên Telegram") + "  (P)",
+                 pushedHere ? "paperplane.fill" : "paperplane") { m.pushItems([item]) }
+                .disabled(m.busy || pushedHere)
+            tool(String(localized: "Cắt đoạn làm sticker…") + "  (T)", "scissors") { m.openTrim(name) }
+                .disabled(m.busy || !hasVideo)
+            tool(String(localized: "Làm lại GIF") + "  (R)", "arrow.clockwise") { m.redo(name) }
+                .disabled(m.busy || !hasVideo)
+            tool(String(localized: "Hiện trong Finder") + "  (F)", "folder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
+            Spacer()
+            tool(String(localized: "Xoá…") + "  (⌫)", "trash") { m.askDeleteGifs([item]) }
+                .disabled(m.busy)
+        }
+        .padding(.vertical, 12)
+        .frame(width: 52)
+    }
+
+    private func tool(_ title: String, _ icon: String, on: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 16))
+                .frame(width: 36, height: 36)
+                .background(.primary.opacity(on ? 0.14 : 0), in: RoundedRectangle(cornerRadius: 10))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .tip(title, .leading)
+    }
+
+    private var info: some View {
+        let name = item.name
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("GIF · \(byteText(item.size))").font(.title3.bold())
+                Text(name).foregroundStyle(.secondary).lineLimit(3).truncationMode(.middle).textSelection(.enabled)
                 HStack(spacing: 6) {
                     Badge(text: String(localized: "Có GIF"), icon: "checkmark")
-                    if hasSticker { Badge(text: String(localized: "Có sticker"), icon: "face.smiling") }
+                    if m.stickers.contains(name) { Badge(text: String(localized: "Có sticker"), icon: "face.smiling") }
                     else { Badge(text: String(localized: "Chưa có sticker"), icon: "circle.dashed", on: false) }
                     if m.pushed.contains(name) { Badge(text: String(localized: "Đã đẩy"), icon: "paperplane") }
+                }
+                .labelStyle(.iconOnly)
+                Text("Loại").foregroundStyle(.secondary)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 6)], alignment: .leading, spacing: 6) {
+                    ForEach(m.categories, id: \.self) { c in
+                        let on = m.members[c]?.contains(name) == true
+                        Button { m.toggleCategory(c, for: [name]) } label: {
+                            Label(c, systemImage: on ? "checkmark" : "tag").lineLimit(1).frame(maxWidth: .infinity)
+                                .padding(.vertical, 6).padding(.horizontal, 6)
+                                .background(.primary.opacity(on ? 0.16 : 0.04), in: RoundedRectangle(cornerRadius: 10))
+                                .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(on ? Color.ring : .primary.opacity(0.1)) }
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(c)
+                        .contextMenu { CategoryActions(m: m, name: c) }
+                    }
+                    Button { m.categoryDialog = .new(tagging: [name]) } label: {
+                        Label("Loại mới…", systemImage: "plus").lineLimit(1).frame(maxWidth: .infinity)
+                            .padding(.vertical, 6).padding(.horizontal, 6)
+                            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [3])).opacity(0.4) }
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
                 Text("Emoji cho sticker này").foregroundStyle(.secondary)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 36), spacing: 6)], alignment: .leading, spacing: 6) {
@@ -322,39 +472,11 @@ struct DetailView: View {
                     set: { m.setEmoji(String($0.suffix(1)), for: name) }))
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 90)
-                Spacer()
-                Button { m.openTrim(name) } label: {
-                    Label("Cắt đoạn làm sticker…", systemImage: "scissors").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.glass)
-                .controlSize(.large)
-                .disabled(m.busy || !hasVideo)
-                if m.busy || !m.progress.planned.isEmpty {
-                    Text(m.status).font(.callout).foregroundStyle(.secondary).lineLimit(3)
-                }
-                Button { m.pushItems([item]) } label: {
-                    Label(pushedHere ? String(localized: "Đã đẩy lên gói này") : String(localized: "Đẩy sticker lên Telegram"), systemImage: "paperplane.fill")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.glassProminent)
-                .controlSize(.large)
-                .disabled(m.busy || pushedHere)
-                HStack {
-                    Button("Hiện trong Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
-                    Button("Làm lại GIF") { m.redo(name) }.disabled(m.busy || !hasVideo)
-                    Spacer()
-                    Button("Xoá…", role: .destructive) { m.askDeleteGifs([item]) }.disabled(m.busy)
-                }
-                .buttonStyle(.glass)
             }
-            .padding(20)
-            .frame(width: 340)
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(Color(light: 0xf1f2f4, dark: 0x1d1e22))
-        .clipShape(RoundedRectangle(cornerRadius: 24))
-        .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(.primary.opacity(0.12)) }
-        .shadow(radius: 30)
-        .padding(28)
+        .frame(width: 280)
     }
 }
 
@@ -532,5 +654,16 @@ struct StepsBar: View {
         .padding(.horizontal, 16)
         .frame(height: 38)
         .panel(14)
+    }
+}
+
+/// Chỉ hiện khi đang có việc huỷ được.
+struct CancelButton: View {
+    @ObservedObject var m: Model
+
+    var body: some View {
+        if let stop = m.stop {
+            Button("Huỷ", action: stop).buttonStyle(.glass).controlSize(.small)
+        }
     }
 }

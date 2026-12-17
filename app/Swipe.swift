@@ -31,7 +31,7 @@ extension Model {
     /// Mở chế độ quẹt với các GIF đang lọc; mặc định bỏ qua ảnh đã đẩy lên gói này.
     func startSwipe(includePushed: Bool = false) {
         guard deletion == nil, choices.isEmpty, !showHelp else { return }
-        if section.isVideo || section == .settings { section = .all }
+        if section.isVideo || section.isPage { section = .all }
         detail = nil
         clearSelection()
         swipeAll = includePushed
@@ -204,6 +204,7 @@ struct SwipeView: View {
                 Text(m.queue.isEmpty ? m.status : String(localized: "Đang chờ đẩy \(m.queue.count) · \(m.status)"))
                     .font(.callout).foregroundStyle(.secondary).lineLimit(2)
                     .contentTransition(.numericText())
+                CancelButton(m: m)
             }
             .padding(20)
         }

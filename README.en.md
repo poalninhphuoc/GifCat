@@ -15,6 +15,7 @@ A macOS app that downloads videos, turns them into GIFs and video stickers, and 
 - Paste an X post link or a `.mp4` link to download, or drop an mp4 into the window.
 - Convert videos to GIF, shrinking them until they fit the size limit you set.
 - Make Telegram video stickers (WEBM VP9, 512px long side, up to 3 seconds, 256KB).
+- Manage sticker packs: create, rename and delete packs; remove, re-emoji and reorder stickers.
 - Choose which part of the video and which frame to keep.
 - Push stickers to your Telegram pack, with a swipe mode for quick review.
 - Filter, search, find duplicate videos; deleted files go to the Trash.
@@ -67,6 +68,14 @@ GIFCAT_DIR=~/Pictures/GifCat ./sticker.sh gif/name.gif
 ## Please note
 
 You are responsible for what you download and share. Respect the rights of the people who posted it and the terms of X and Telegram. Downloading from X may stop working when X changes.
+
+## Testing
+
+```bash
+./tests/run.sh
+```
+
+GitHub Actions runs this and a test build on every push.
 
 ## Releasing
 

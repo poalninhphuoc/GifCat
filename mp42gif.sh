@@ -22,14 +22,21 @@ for f in mp4/*.mp4; do
       echo "skip  $out"; continue
     fi
   fi
+  ok=1
   for step in "${LADDER[@]}"; do
     fps="${step%%:*}"; w="${step##*:}"
     ffmpeg -y -v error -i "$f" \
       -vf "fps=$fps,scale='min($w,iw)':-2:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle" \
-      -loop 0 "$out.tmp.gif"
+      -loop 0 "$out.tmp.gif" || { ok=""; break; }
     size=$(stat -f%z "$out.tmp.gif" 2>/dev/null || stat -c%s "$out.tmp.gif")
     [ "$size" -le "$LIMIT" ] && break
   done
+  # Một video hỏng không được chặn các video còn lại
+  if [ -z "$ok" ]; then
+    rm -f "$out.tmp.gif"
+    if [ "${GIFCAT_LANG:-vi}" = en ]; then echo "error $name: cannot convert this video"; else echo "lỗi   $name: không chuyển được video này"; fi
+    continue
+  fi
   mv -f "$out.tmp.gif" "$out"
   echo "ok    $out ($(du -h "$out" | cut -f1), ${fps}fps, <=${w}px)"
 done

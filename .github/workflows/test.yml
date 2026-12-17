@@ -1,0 +1,20 @@
+name: Test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cài ffmpeg
+        run: command -v ffmpeg || brew install ffmpeg
+      - name: Test
+        run: ./tests/run.sh
+      - name: Build
+        run: ./app/build.sh
