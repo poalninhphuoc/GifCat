@@ -21,6 +21,9 @@ struct AppCommands: Commands {
             Button("Chế độ quẹt ảnh") { m.startSwipe() }.keyboardShortcut("d")
             Button("Tìm theo tên") { m.focusField(.search) }.keyboardShortcut("f")
             Button("Làm mới") { m.reload() }.keyboardShortcut("r")
+            Button("Thu gọn thanh bên") {
+                UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: "sidebarSmall"), forKey: "sidebarSmall")
+            }.keyboardShortcut("b")
             Divider()
             ForEach(Array(Section.numbered.enumerated()), id: \.element) { i, s in
                 Button(s.title) { m.go(s) }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
@@ -51,11 +54,14 @@ struct ShortcutHelp: View {
         (String(localized: "Xem và chọn"), [("← → ↑ ↓", String(localized: "Chuyển sang ảnh khác")), (String(localized: "⇧ + mũi tên"), String(localized: "Chọn thêm")),
                          (String(localized: "⌘ bấm"), String(localized: "Chọn thêm / bỏ một ảnh")), (String(localized: "⇧ bấm"), String(localized: "Chọn cả dải")),
                          ("⌘A", String(localized: "Chọn tất cả")), ("Space / ↩", String(localized: "Xem lớn")), ("⌘D", String(localized: "Quẹt ảnh: ← bỏ qua, → đẩy")), ("Esc", String(localized: "Đóng, bỏ chọn"))]),
+        (String(localized: "Khi đang xem ảnh"), [("← →", String(localized: "Ảnh trước / sau")), ("I", String(localized: "Thông tin")),
+                            ("P", String(localized: "Đẩy lên Telegram")), ("T", String(localized: "Cắt đoạn làm sticker…")),
+                            ("R", String(localized: "Làm lại GIF")), ("F", String(localized: "Hiện trong Finder"))]),
         (String(localized: "Với ảnh đã chọn"), [("⌘K", String(localized: "Tạo sticker")), ("⇧⌘P", String(localized: "Đẩy lên Telegram")),
                              ("⇧⌘R", String(localized: "Hiện trong Finder")), ("⌫", String(localized: "Xoá (có hỏi lại)"))]),
         (String(localized: "Lọc và mở"), [("⌘1 … ⌘4", String(localized: "Tất cả / chưa sticker / có sticker / đã đẩy")),
                        ("⌘5 … ⌘8", String(localized: "Các mục video gốc")), ("⌘F", String(localized: "Tìm theo tên")), ("⌘R", String(localized: "Làm mới")),
-                       ("⌘,", String(localized: "Cài đặt Telegram")), ("⌘/", String(localized: "Bảng này"))]),
+                       ("⌘,", String(localized: "Cài đặt Telegram")), ("⌘B", String(localized: "Thu gọn thanh bên")), ("⌘/", String(localized: "Bảng này"))]),
     ]
 
     var body: some View {
@@ -63,7 +69,7 @@ struct ShortcutHelp: View {
             Text("Phím tắt").font(.title2.bold())
             HStack(alignment: .top, spacing: 28) {
                 column(Array(groups.prefix(2)))
-                column(Array(groups.suffix(2)))
+                column(Array(groups.suffix(3)))
             }
             HStack {
                 Spacer()

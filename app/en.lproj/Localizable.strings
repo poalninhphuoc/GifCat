@@ -225,3 +225,10 @@
 "Đã có gói tên này." = "A pack with this name already exists.";
 "Bot chỉ sửa được gói do chính nó tạo (link kết thúc bằng _by_%@)." = "The bot can only edit packs it created (link ends with _by_%@).";
 "Không tìm thấy gói này." = "Pack not found.";
+"Thông tin" = "Info";
+"Ảnh trước (←)" = "Previous (←)";
+"Ảnh sau (→)" = "Next (→)";
+"Thu gọn thanh bên" = "Collapse sidebar";
+"Mở rộng thanh bên" = "Expand sidebar";
+"Khi đang xem ảnh" = "While previewing";
+"Ảnh trước / sau" = "Previous / next";

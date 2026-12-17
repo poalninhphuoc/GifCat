@@ -338,8 +338,18 @@ final class Model: ObservableObject {
 
     // MARK: Chọn
 
-    /// Bấm: chọn một. Đang chọn nhiều (hoặc giữ ⌘, hoặc màn video): tích / bỏ tích. Shift: cả dải.
+    /// Bấm ảnh: xem lớn. Đang chọn nhiều (hoặc giữ ⌘, hoặc màn video): tích / bỏ tích. Shift: cả dải.
     func click(_ url: URL, _ flags: NSEvent.ModifierFlags) {
+        endTyping()
+        if !section.isVideo {
+            if !multi && flags.intersection([.command, .shift]).isEmpty {
+                picked = [url]; anchor = url; cursor = url
+                detail = visible.first { $0.url == url }
+                return
+            }
+            // ⌘ / ⇧ bấm cũng là vào chế độ chọn
+            if !multi { multi = true; clearSelection() }
+        }
         let order = visible.map(\.url)
         if flags.contains(.shift), let a = anchor, let i = order.firstIndex(of: a), let j = order.firstIndex(of: url) {
             let range = Set(order[min(i, j)...max(i, j)])
@@ -348,7 +358,7 @@ final class Model: ObservableObject {
             return
         }
         if multi || section.isVideo || flags.contains(.command) { picked.formSymmetricDifference([url]) }
-        else { picked = picked == [url] ? [] : [url] }
+        else { picked = [url] }
         anchor = url
         cursor = url
     }
@@ -374,8 +384,15 @@ final class Model: ObservableObject {
         cursor = order[j]
     }
 
+    /// Còn ảnh để lùi / tới khi đang xem lớn không.
+    func canStep(_ step: Int) -> Bool {
+        let list = visible
+        guard let d = detail, let i = list.firstIndex(where: { $0.url == d.url }) else { return false }
+        return list.indices.contains(i + step)
+    }
+
     /// Đang xem lớn thì ← → chuyển ảnh.
-    private func stepDetail(_ step: Int) {
+    func stepDetail(_ step: Int) {
         let list = visible
         guard let d = detail, let i = list.firstIndex(where: { $0.url == d.url }), list.indices.contains(i + step) else { return }
         let next = list[i + step]
@@ -417,7 +434,7 @@ final class Model: ObservableObject {
     func selectAll() { picked = Set(visible.map(\.url)); if !section.isVideo { multi = true } }
     func toggleMulti() {
         multi.toggle()
-        if !multi { clearSelection() }
+        clearSelection() // vào hay thoát đều bắt đầu từ chưa tích gì
     }
     func clearSelection() { picked = []; anchor = nil }
 
@@ -805,6 +822,23 @@ final class Model: ObservableObject {
 
     // MARK: Bàn phím
 
+    /// Bỏ con trỏ khỏi ô nhập, không thì ô đó nuốt hết phím.
+    func endTyping() { NSApp.keyWindow?.makeFirstResponder(nil) }
+
+    /// Phím một chữ trong màn xem ảnh.
+    private func detailKey(_ key: String, _ item: Item) -> Bool {
+        let hasVideo = FileManager.default.fileExists(atPath: dir("mp4/\(item.name).mp4").path)
+        switch key {
+        case "i": UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: "detailInfo"), forKey: "detailInfo")
+        case "p": if !busy && !store.isPushed(item.name, pack: packTitle) { pushItems([item]) }
+        case "t": if !busy && hasVideo { openTrim(item.name) }
+        case "r": if !busy && hasVideo { redo(item.name) }
+        case "f": NSWorkspace.shared.activateFileViewerSelecting([item.url])
+        default: return false
+        }
+        return true
+    }
+
     /// Trả về true nếu đã xử lý phím.
     func handleKey(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
@@ -824,12 +858,15 @@ final class Model: ObservableObject {
         if event.keyCode == 53 { // Esc
             if detail != nil { detail = nil; return true }
             if multi || !picked.isEmpty { multi = false; clearSelection(); return true }
+            if typing { endTyping(); return true }
             return false
         }
         guard !typing, section.isPage == false else { return false }
         if detail != nil {
             if flags.isEmpty, event.keyCode == 123 || event.keyCode == 124 { stepDetail(event.keyCode == 123 ? -1 : 1); return true }
             if flags.isEmpty, event.keyCode == 49 { detail = nil; return true } // Space đóng lại
+            if event.keyCode == 51 || event.keyCode == 117 { deleteTargets(); return true }
+            if flags.isEmpty, let d = detail { return detailKey(key, d) }
             return false
         }
         if flags.isEmpty || flags == .shift {
