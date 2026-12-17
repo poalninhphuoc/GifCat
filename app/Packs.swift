@@ -252,6 +252,7 @@ struct PacksView: View {
                 m.store.renamePack(old, to: text)
                 m.packNames[old] = nil
                 m.packNames[text] = name
+                m.legacyPacks.remove(old)
                 if current == old { current = text }
                 refreshTitles()
                 selected = text
@@ -308,6 +309,7 @@ struct PacksView: View {
     private func forget(_ title: String) {
         m.store.removePack(title)
         m.packNames[title] = nil
+        m.legacyPacks.remove(title)
         m.packURL = nil
         m.reload()
         refreshTitles()

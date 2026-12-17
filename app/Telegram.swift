@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import Security
 
 /// Một gói sticker đang nằm trên Telegram.
@@ -79,7 +80,44 @@ struct Telegram {
         throw AppError(String(localized: "Chưa thấy tin nhắn. Mở bot trên Telegram, bấm Start rồi thử lại."))
     }
 
-    static func setName(_ base: String, bot: String) -> String {
+    /// Địa chỉ gói trên Telegram cho tên `title`. Gói đã có địa chỉ thì giữ nguyên; gói đã đẩy từ bản cũ
+    /// (`legacy`) dùng cách tính cũ; gói mới không được trùng địa chỉ của gói khác.
+    static func packName(_ title: String, bot: String, stored: [String: String], legacy: Set<String>) -> String {
+        let ours = { (name: String) in name.lowercased().hasSuffix("_by_\(bot)".lowercased()) }
+        if let name = stored[title], ours(name) { return name }
+        if legacy.contains(title) { return legacySetName(title, bot: bot) }
+        // Telegram không phân biệt hoa thường trong địa chỉ gói
+        let taken = Set((stored.filter { $0.key != title }.map(\.value)
+            + legacy.filter { $0 != title }.map { legacySetName($0, bot: bot) }).map { $0.lowercased() })
+        var name = setName(title, bot: bot)
+        var n = 0
+        while taken.contains(name.lowercased()) {
+            n += 1
+            name = setName(title, bot: bot, salt: "\(n)")
+        }
+        return name
+    }
+
+    /// Tên chỉ có chữ và số không dấu thì dùng luôn. Còn lại bỏ dấu và thêm mã riêng của tên,
+    /// để "Mèo", "Mẹo" và "Mo" không rơi vào cùng một gói.
+    static func setName(_ title: String, bot: String, salt: String = "") -> String {
+        let plain = title.lowercased()
+        if salt.isEmpty, plain.count <= 20, plain.first?.isLetter == true,
+           plain.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) {
+            return "\(plain)_by_\(bot)"
+        }
+        var slug = plain.replacingOccurrences(of: "đ", with: "d")
+            .folding(options: .diacriticInsensitive, locale: nil)
+            .filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
+        if slug.first?.isLetter != true { slug = "s" + slug }
+        // precomposed: cùng một tên gõ theo hai kiểu dấu vẫn ra cùng mã
+        let digest = SHA256.hash(data: Data((title.precomposedStringWithCanonicalMapping + salt).utf8))
+        let mark = digest.prefix(3).map { String(format: "%02x", $0) }.joined()
+        return "\(slug.prefix(13))_\(mark)_by_\(bot)"
+    }
+
+    /// Cách tính của bản 1.0: bỏ hẳn ký tự có dấu. Chỉ còn dùng cho gói đã đẩy từ trước.
+    static func legacySetName(_ base: String, bot: String) -> String {
         var clean = base.lowercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
         if clean.first?.isLetter != true { clean = "s" + clean }
         return "\(clean.prefix(20))_by_\(bot)"

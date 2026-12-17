@@ -17,6 +17,29 @@ let b = try await XDownload.list("https://b.example/y/video.mp4")[0].name
 let again = try await XDownload.list("https://a.example/x/video.mp4")[0].name
 check(a != b && a == again, "hai link trùng tên file ra hai tên khác nhau")
 
+for link in ["https://a.example/..%2F..%2Fxau.mp4", "https://a.example/a%2Fb.mp4"] {
+    let bad = try await XDownload.list(link)[0].name
+    check(!bad.contains("/") && !bad.hasPrefix("."), "tên file từ link không thoát khỏi thư mục: \(bad)")
+}
+check(a.hasPrefix("video-"), "link thường giữ tên như cũ")
+
+// MARK: Địa chỉ gói sticker
+
+func pack(_ title: String, _ stored: [String: String] = [:], _ legacy: Set<String> = []) -> String {
+    Telegram.packName(title, bot: "b", stored: stored, legacy: legacy)
+}
+let titles = ["Mèo", "Mẹo", "Mo", "Đẹp", "Dẹp", "Mèo đen", "Mèođen", "狗", "猫"]
+check(Set(titles.map { pack($0) }).count == titles.count, "tên khác nhau ra gói khác nhau")
+check(titles.allSatisfy { pack($0).range(of: #"^[a-z](?!.*__)[a-z0-9_]*_by_b$"#, options: .regularExpression) != nil },
+      "địa chỉ gói đúng luật của Telegram")
+check(pack("Mèo") == pack("Mèo".decomposedStringWithCanonicalMapping), "hai kiểu gõ dấu ra cùng một gói")
+check(pack("GifCat") == "gifcat_by_b", "tên không dấu giữ địa chỉ như cũ")
+check(pack("Mèo", [:], ["Mèo"]) == "mo_by_b", "gói đã đẩy từ bản cũ giữ địa chỉ")
+check(pack("Mo", [:], ["Mèo"]) != "mo_by_b", "gói mới không đè gói cũ")
+check(pack("A", ["B": "a_by_b"]) != "a_by_b", "đổi tên A thành B rồi tạo lại A ra gói khác")
+check(pack("B", ["B": "a_by_b"]) == "a_by_b", "gói đã đổi tên giữ địa chỉ")
+check(pack("A", ["A": "a_by_botcu"]) == "a_by_b", "đổi bot thì tính lại địa chỉ")
+
 // MARK: Sổ theo dõi
 
 let db = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("gifcat-test-\(UUID().uuidString).db")

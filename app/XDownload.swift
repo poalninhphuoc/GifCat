@@ -35,9 +35,19 @@ enum XDownload {
         if let u = URL(string: text), u.scheme == "https", u.pathExtension.lowercased() == "mp4" {
             // Nhiều link cùng tên file (video.mp4…), nên thêm mã riêng của link để không bị coi là đã tải
             let mark = SHA256.hash(data: Data(u.absoluteString.utf8)).prefix(4).map { String(format: "%02x", $0) }.joined()
-            return [Media(url: u, thumb: nil, name: "\(u.deletingPathExtension().lastPathComponent)-\(mark)", label: "MP4")]
+            return [Media(url: u, thumb: nil, name: "\(fileName(u))-\(mark)", label: "MP4")]
         }
         throw AppError(String(localized: "Link không đúng. Dán link bài đăng X (…/status/…) hoặc link .mp4."))
+    }
+
+    /// Tên file lấy từ link. `%2F` trong link thành dấu "/", để nguyên thì file bị ghi ra ngoài thư mục.
+    private static func fileName(_ url: URL) -> String {
+        let cleaned = url.deletingPathExtension().lastPathComponent
+            .components(separatedBy: CharacterSet(charactersIn: "/\\:").union(.controlCharacters))
+            .joined(separator: "-")
+            .drop { $0 == "." }
+        // Tên quá dài thì hệ thống không tạo được file
+        return cleaned.isEmpty ? "video" : String(cleaned.prefix(80))
     }
 
     private static func tweet(_ id: String, session: URLSession) async throws -> [Media] {

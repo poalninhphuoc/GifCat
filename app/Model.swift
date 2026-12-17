@@ -221,6 +221,8 @@ final class Model: ObservableObject {
         if UserDefaults.standard.object(forKey: "packTitle") == nil && store.hasPack("GitCat") {
             UserDefaults.standard.set("GitCat", forKey: "packTitle")
         }
+        // Chỉ chụp lại một lần: những gói đã đẩy lúc này được tạo bằng cách đặt địa chỉ cũ
+        if UserDefaults.standard.object(forKey: "legacyPacks") == nil { legacyPacks = Set(store.packTitles()) }
         reload()
     }
 
@@ -843,7 +845,17 @@ final class Model: ObservableObject {
         get { UserDefaults.standard.dictionary(forKey: "packNames") as? [String: String] ?? [:] }
         set { UserDefaults.standard.set(newValue, forKey: "packNames") }
     }
-    func setName(for title: String, bot: String) -> String { packNames[title] ?? Telegram.setName(title, bot: bot) }
+    /// Các gói đã đẩy trước khi đổi cách đặt địa chỉ.
+    var legacyPacks: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: "legacyPacks") ?? []) }
+        set { UserDefaults.standard.set(newValue.sorted(), forKey: "legacyPacks") }
+    }
+    /// Tính một lần rồi ghi lại, để đổi tên hay tạo gói khác không làm địa chỉ đổi theo.
+    func setName(for title: String, bot: String) -> String {
+        let name = Telegram.packName(title, bot: bot, stored: packNames, legacy: legacyPacks)
+        if packNames[title] == nil { packNames[title] = name }
+        return name
+    }
     func emoji(for name: String) -> String { emojiByName[name] ?? defaultEmoji }
 
     func setEmoji(_ emoji: String, for name: String) {
