@@ -11,6 +11,9 @@ func check(_ ok: Bool, _ what: String) {
 
 check(XDownload.tweetID("https://x.com/ai/status/1234567890123") == "1234567890123", "lấy được ID bài đăng X")
 check(XDownload.tweetID("https://example.com/ai/status/1234567890123") == nil, "không nhận link trang khác")
+let pic = try await XDownload.list("https://pbs.twimg.com/media/AbCdEf.jpg")
+check(pic.count == 1 && pic[0].image && pic[0].fileExt == "jpg" && pic[0].url.query?.contains("name=large") == true, "nhận link ảnh của X")
+check(XDownload.isImageLink(URL(string: "https://a.example/b/anh.PNG")!) && !XDownload.isImageLink(URL(string: "http://a.example/anh.png")!), "nhận link ảnh trực tiếp, chỉ https")
 
 let a = try await XDownload.list("https://a.example/x/video.mp4")[0].name
 let b = try await XDownload.list("https://b.example/y/video.mp4")[0].name
@@ -102,5 +105,169 @@ waited = []
 Fake.replies = [busy, busy, busy, busy, fine]
 let gaveUp = try? await telegram.botName()
 check(gaveUp == nil && waited.count == 3, "bận mãi thì dừng sau 3 lần")
+
+// MARK: Khu ẩn
+
+do {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent("gifcat-vault-\(UUID().uuidString)")
+    defer { try? fm.removeItem(at: root) }
+    func put(_ path: String, _ text: String) throws {
+        let u = root.appendingPathComponent(path)
+        try fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: u)
+    }
+    func has(_ path: String) -> Bool { fm.fileExists(atPath: root.appendingPathComponent(path).path) }
+    func fails(_ work: () throws -> Void) -> Bool { do { try work(); return false } catch { return true } }
+    /// Có file nào dưới thư mục còn chứa chữ này không.
+    func leaks(_ text: String) -> Bool {
+        let all = fm.enumerator(at: root, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
+        return all.contains { $0.lastPathComponent.contains(text) || (try? Data(contentsOf: $0))?.range(of: Data(text.utf8)) != nil }
+    }
+    for n in ["meo", "cho"] { try put("gif/\(n).gif", "ruot-\(n)-gif"); try put("mp4/\(n).mp4", "ruot-\(n)-mp4"); try put("sticker/\(n).webm", "ruot-\(n)-webm") }
+
+    let v = Vault(root: root, rounds: 1000)
+    check(fails { _ = try v.create(password: "ngan") } && !v.exists, "mật khẩu quá ngắn bị từ chối")
+    let code = try v.create(password: "mật khẩu mèo")
+    let mark = Store.PushedMark(pack: "Gói", uid: "u1", at: "2026-12-22 10:00:00")
+
+    v.failBeforeIndex = true
+    let broke = fails { try v.hide("meo", encrypt: true) } && fails { try v.hide("cho", encrypt: false) }
+    v.failBeforeIndex = false
+    let bins = try fm.contentsOfDirectory(atPath: root.appendingPathComponent("vault").path).filter { $0.count > 20 }
+    check(broke && has("gif/meo.gif") && has("mp4/meo.mp4") && has("gif/cho.gif") && has("sticker/cho.webm") && bins.isEmpty, "lỗi giữa chừng: bản gốc còn nguyên, không sót rác")
+
+    try v.hide("meo", encrypt: true, categories: ["Mèo"], emoji: "🔥", marks: [mark])
+    check(!has("gif/meo.gif") && !has("mp4/meo.mp4") && !leaks("ruot-meo") && !leaks("Mèo") && !leaks("🔥"), "mã hoá xong không còn bản thường hay tên loại trên ổ đĩa")
+    try v.hide("cho", encrypt: false)
+    check(!has("gif/cho.gif") && has(".hidden/gif/cho.gif"), "chỉ ẩn thì file dời sang .hidden")
+
+    v.lock()
+    check(v.entries.isEmpty && fails { try v.hide("cho", encrypt: true) }, "khoá rồi thì không xem hay cất được")
+    check(fails { try v.open(password: "sai mật khẩu") } && !v.isOpen, "sai mật khẩu không mở được")
+    try v.open(password: "mật khẩu mèo".decomposedStringWithCanonicalMapping)
+    check(v.entries.count == 2, "đúng mật khẩu thì mở, gõ dấu kiểu nào cũng được")
+    let e = v.entries.first { $0.name == "meo" }!
+    check(try v.data(e, e.main!) == Data("ruot-meo-gif".utf8) && e.categories == ["Mèo"] && e.emoji == "🔥" && e.marks == [mark], "giải mã đúng nội dung, loại, emoji và dấu đã đẩy")
+
+    try v.setPassword("mật khẩu mới")
+    v.lock()
+    check(fails { try v.open(password: "mật khẩu mèo") }, "đổi mật khẩu thì mật khẩu cũ hết dùng")
+    check(fails { try v.open(recovery: "AAAA-BBBB") }, "sai mã khôi phục không mở được")
+    try v.open(recovery: code.lowercased().replacingOccurrences(of: "-", with: " "))
+    check(v.isOpen, "mở được bằng mã khôi phục")
+    let code2 = try v.renewRecovery()
+    v.lock()
+    check(fails { try v.open(recovery: code) }, "đổi mã khôi phục thì mã cũ hết dùng")
+    try v.open(recovery: code2)
+
+    let bin = root.appendingPathComponent("vault/\(e.main!.stored)"), good = try Data(contentsOf: bin)
+    var bad = good
+    bad[bad.count - 20] ^= 1
+    try bad.write(to: bin)
+    check(fails { _ = try v.data(e, e.main!) } && fails { _ = try v.restore(e) } && v.entries.count == 2 && !has("gif/meo.gif"), "file bị sửa thì báo lỗi, không trả ra bản hỏng")
+    try good.write(to: bin)
+
+    try put("gif/meo.gif", "anh khac")
+    let back = try v.restore(e)
+    check(try back == "meo-2" && Data(contentsOf: root.appendingPathComponent("mp4/meo-2.mp4")) == Data("ruot-meo-mp4".utf8)
+          && Data(contentsOf: root.appendingPathComponent("gif/meo.gif")) == Data("anh khac".utf8), "đưa ra lại không đè ảnh trùng tên")
+    _ = try v.restore(v.entries.first { $0.name == "cho" }!)
+    check(has("gif/cho.gif") && !has(".hidden/gif/cho.gif") && v.entries.isEmpty, "đưa mục chỉ ẩn ra lại")
+
+    try put(".hidden/gif/lac.gif", "x")
+    v.lock()
+    try v.open(password: "mật khẩu mới")
+    check(v.entries.map(\.name) == ["lac"], "file lạc trong .hidden được nhận lại")
+    check(Vault.wait(after: 4) == 0 && Vault.wait(after: 5) == 30 && Vault.wait(after: 6) == 60 && Vault.wait(after: 99) == 900, "sai nhiều lần thì phải đợi lâu dần")
+}
+
+do {
+    let file = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("gifcat-test-\(UUID().uuidString).db")
+    let copy = file.appendingPathExtension("copy")
+    defer { try? FileManager.default.removeItem(at: file); try? FileManager.default.removeItem(at: copy) }
+    let s = Store(file)
+    s.addGif("bimat-meo"); s.addPushed("bimat-meo", pack: "A"); s.setUID("u9", name: "bimat-meo", pack: "A")
+    s.addCategory("Mèo"); s.addTag("bimat-meo", "Mèo")
+    let marks = s.marks("bimat-meo"), tags = s.categories(of: "bimat-meo")
+    check(s.copy(to: copy), "chép được sổ khi đang mở")
+    s.forget("bimat-meo")
+    check(try Data(contentsOf: file).range(of: Data("bimat-meo".utf8)) == nil, "sổ không còn sót tên ảnh đã ẩn")
+    s.restore("bimat-meo", categories: tags, marks: marks)
+    check(s.marks("bimat-meo") == marks && marks.first?.uid == "u9" && s.members("Mèo") == ["bimat-meo"], "trả lại đủ loại và dấu đã đẩy")
+    let fresh = Store(file.appendingPathExtension("2"))
+    defer { try? FileManager.default.removeItem(at: file.appendingPathExtension("2")) }
+    fresh.merge(from: copy)
+    check(fresh.marks("bimat-meo") == marks && fresh.gifNames() == ["bimat-meo"] && fresh.categories() == ["Mèo"], "gộp sổ từ bản sao lưu")
+}
+
+// MARK: Hàng đợi
+
+do {
+    let suite = "gifcat-test-\(UUID().uuidString)", box = UserDefaults(suiteName: suite)!
+    defer { box.removePersistentDomain(forName: suite) }
+    let list = JobList(store: box)
+    list.add("https://x.com/a/status/1"); list.add("hong"); list.add("nhieu"); list.add("https://x.com/a/status/2")
+    check(!list.add(" hong ") && list.jobs.count == 4, "link đang chờ không bị xếp hai lần")
+    check(JobList(store: box).jobs == list.jobs, "mở lại app vẫn còn hàng đợi")
+    var seen: [String] = []
+    let work: (Job) async throws -> JobResult = { job in
+        seen.append(job.link)
+        if job.link == "hong" { throw AppError("lỗi mạng") }
+        return job.link == "nhieu" && !job.all ? .choose(3) : .done
+    }
+    let first = await list.run(work)
+    check(first?.done == 2 && first?.failed == 1 && seen.count == 4, "một link lỗi không chặn link sau")
+    check(list.jobs.map(\.state) == [.failed, .choose] && list.jobs[0].note == "lỗi mạng", "giữ lại link lỗi và bài cần chọn")
+    list.takeAll(list.jobs[1].id)
+    _ = await list.run(work)
+    check(list.jobs.map(\.link) == ["hong"], "lấy hết thì khỏi hỏi lại")
+    list.remove(list.jobs[0].id)
+    check(list.jobs.isEmpty && JobList(store: box).jobs.isEmpty, "bỏ được khỏi hàng đợi")
+}
+
+// MARK: Sao lưu
+
+do {
+    let fm = FileManager.default
+    let base = fm.temporaryDirectory.appendingPathComponent("gifcat-saoluu-\(UUID().uuidString)")
+    defer { try? fm.removeItem(at: base) }
+    let from = base.appendingPathComponent("cu"), to = base.appendingPathComponent("moi"), zip = base.appendingPathComponent("a.zip")
+    func put(_ root: URL, _ path: String, _ text: String) throws {
+        let u = root.appendingPathComponent(path)
+        try fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: u)
+    }
+    func read(_ root: URL, _ path: String) -> String? { (try? Data(contentsOf: root.appendingPathComponent(path))).map { String(decoding: $0, as: UTF8.self) } }
+    for (p, t) in [("gif/a.gif", "A"), ("gif/b mèo.gif", "B"), ("mp4/a.mp4", "V"), ("img/a.png", "P"), ("gif/x.tmp.gif", "dở"), ("gif/mat.gif", "bí mật"), ("linh-tinh.txt", "z")] { try put(from, p, t) }
+    try fm.createSymbolicLink(at: from.appendingPathComponent("gif/link.gif"), withDestinationURL: URL(fileURLWithPath: "/etc/hosts"))
+    let v = Vault(root: from, rounds: 1000)
+    _ = try v.create(password: "mat khau 1")
+    try v.hide("mat", encrypt: true)
+    let old = Store(from.appendingPathComponent("gitcat.db"))
+    old.addPushed("a", pack: "G"); old.addCategory("Mèo"); old.addTag("a", "Mèo")
+    let settings = try PropertyListSerialization.data(fromPropertyList: ["emoji": "🔥", "emojiByName": ["a": "😂", "c": "👍"], "laLung": 1], format: .binary, options: 0)
+    try Backup.create(root: from, book: { old.copy(to: $0) }, settings: settings, to: zip)
+
+    try put(to, "gif/a.gif", "A của máy mới")
+    let new = Store(to.appendingPathComponent("gitcat.db"))
+    let suite = "gifcat-test-\(UUID().uuidString)", box = UserDefaults(suiteName: suite)!
+    defer { box.removePersistentDomain(forName: suite) }
+    box.set(["a": "😎"], forKey: "emojiByName")
+    let r = try Backup.restore(zip, root: to) { new.merge(from: $0); Backup.apply($1, to: box) }
+    check(read(to, "gif/a.gif") == "A của máy mới" && read(to, "gif/b mèo.gif") == "B" && read(to, "mp4/a.mp4") == "V" && read(to, "img/a.png") == "P" && r.skipped == 1, "khôi phục thêm phần thiếu, không ghi đè")
+    check(read(to, "gif/x.tmp.gif") == nil && read(to, "gif/link.gif") == nil && read(to, "linh-tinh.txt") == nil, "không mang theo file dở, link và file lạ")
+    check(new.isPushed("a", pack: "G") && new.members("Mèo") == ["a"], "khôi phục dấu đã đẩy và loại")
+    check(box.string(forKey: "emoji") == "🔥" && box.dictionary(forKey: "emojiByName") as? [String: String] == ["a": "😎", "c": "👍"] && box.object(forKey: "laLung") == nil, "cài đặt gộp thêm, bỏ mục lạ")
+    let moved = Vault(root: to, rounds: 1000)
+    try moved.open(password: "mat khau 1")
+    check(try r.vaultAdded && moved.data(moved.entries[0], moved.entries[0].main!) == Data("bí mật".utf8), "khu ẩn sang máy mới vẫn mở bằng mật khẩu cũ")
+    let twice = try Backup.restore(zip, root: to) { _, _ in }
+    check(twice.vaultSkipped && twice.added == 0, "đang có khu ẩn thì không đụng tới")
+    try put(base, "la.zip", "không phải zip")
+    var refused = false
+    do { _ = try Backup.restore(base.appendingPathComponent("la.zip"), root: to) { _, _ in } } catch { refused = true }
+    check(refused, "file lạ thì từ chối")
+}
 
 exit(failures == 0 ? 0 : 1)

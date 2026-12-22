@@ -108,7 +108,7 @@ extension Model {
 
     /// Vuốt hai ngón trên bàn di chuột.
     func handleScroll(_ event: NSEvent) -> Bool {
-        guard deck != nil, deletion == nil, !showHelp, event.hasPreciseScrollingDeltas else { return false }
+        guard deck != nil, deletion == nil, !showHelp, event.window === window, event.hasPreciseScrollingDeltas else { return false }
         if event.momentumPhase != [] || flying { return true }
         let sign: CGFloat = event.isDirectionInvertedFromDevice ? 1 : -1
         switch event.phase {

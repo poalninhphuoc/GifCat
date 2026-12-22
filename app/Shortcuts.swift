@@ -9,7 +9,7 @@ struct AppCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .appSettings) {
-            Button("Cài đặt Telegram…") { m.go(.settings) }.keyboardShortcut(",")
+            Button("Cài đặt…") { m.go(.settings) }.keyboardShortcut(",")
             Menu("Ngôn ngữ") { LanguageChoices(m: m) }
         }
         CommandGroup(replacing: .newItem) {
@@ -21,6 +21,7 @@ struct AppCommands: Commands {
         CommandMenu("Thư viện") {
             Button("Chế độ quẹt ảnh") { m.startSwipe() }.keyboardShortcut("d")
             Button("Tìm theo tên") { m.focusField(.search) }.keyboardShortcut("f")
+            Button("Khoá khu ẩn") { m.vault.lock() }.keyboardShortcut("l", modifiers: [.command, .shift])
             Button("Làm mới") { m.reload() }.keyboardShortcut("r")
             Button("Thu gọn thanh bên") {
                 UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: "sidebarSmall"), forKey: "sidebarSmall")
@@ -31,7 +32,7 @@ struct AppCommands: Commands {
             }
         }
         CommandMenu("Ảnh") {
-            let none = m.busy || m.section.isVideo || m.section.isPage || m.targets.isEmpty
+            let none = m.busy || m.section.isPage || m.targets.isEmpty
             Button("Xem lớn  (Space)") { m.openSelected() }.disabled(m.selection.isEmpty)
             Button("Tạo sticker") { m.makeStickers(m.targets.map(\.url)) }.keyboardShortcut("k").disabled(none)
             Button("Đẩy sticker lên Telegram") { m.pushItems(m.targets) }
@@ -54,7 +55,7 @@ struct ShortcutHelp: View {
                            ("⌘G", String(localized: "Chuyển GIF cho video mới")), ("⌘O", String(localized: "Mở thư mục sticker"))]),
         (String(localized: "Xem và chọn"), [("← → ↑ ↓", String(localized: "Chuyển sang ảnh khác")), (String(localized: "⇧ + mũi tên"), String(localized: "Chọn thêm")),
                          (String(localized: "⌘ bấm"), String(localized: "Chọn thêm / bỏ một ảnh")), (String(localized: "⇧ bấm"), String(localized: "Chọn cả dải")),
-                         ("⌘A", String(localized: "Chọn tất cả")), ("Space / ↩", String(localized: "Xem lớn")), ("⌘D", String(localized: "Quẹt ảnh: ← bỏ qua, → đẩy")), ("Esc", String(localized: "Đóng, bỏ chọn"))]),
+                         ("⌘A", String(localized: "Chọn tất cả")), ("Space / ↩", String(localized: "Xem lớn; đang xem video: phát / dừng")), ("⌘D", String(localized: "Quẹt ảnh: ← bỏ qua, → đẩy")), ("Esc", String(localized: "Đóng, bỏ chọn"))]),
         (String(localized: "Khi đang xem ảnh"), [("← →", String(localized: "Ảnh trước / sau")), ("I", String(localized: "Thông tin")),
                             ("P", String(localized: "Đẩy lên Telegram")), ("T", String(localized: "Cắt đoạn làm sticker…")),
                             ("R", String(localized: "Làm lại GIF")), ("F", String(localized: "Hiện trong Finder"))]),
@@ -62,7 +63,7 @@ struct ShortcutHelp: View {
                              ("⇧⌘R", String(localized: "Hiện trong Finder")), ("⌫", String(localized: "Xoá (có hỏi lại)"))]),
         (String(localized: "Lọc và mở"), [("⌘1 … ⌘4", String(localized: "Tất cả / chưa sticker / có sticker / đã đẩy")),
                        ("⌘5 … ⌘8", String(localized: "Các mục video gốc")), ("⌘9", String(localized: "Nghi trùng")), ("⌘F", String(localized: "Tìm theo tên")), ("⌘R", String(localized: "Làm mới")),
-                       ("⌘,", String(localized: "Cài đặt Telegram")), ("⌘B", String(localized: "Thu gọn thanh bên")), ("⌘/", String(localized: "Bảng này"))]),
+                       ("⌘,", String(localized: "Cài đặt")), ("⇧⌘L", String(localized: "Khoá khu ẩn")), ("⌘B", String(localized: "Thu gọn thanh bên")), ("⌘/", String(localized: "Bảng này"))]),
     ]
 
     var body: some View {

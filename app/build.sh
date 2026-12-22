@@ -2,7 +2,8 @@
 # Đóng gói app: ./app/build.sh  ->  GifCat.app ở thư mục gốc
 set -euo pipefail
 cd "$(dirname "$0")/.."
-APP="GifCat.app"
+# APP=... BUNDLE_ID=... để đóng gói bản thử riêng, không đụng cài đặt của bản đang dùng
+APP="${APP:-GifCat.app}"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp mp42gif.sh sticker.sh "$APP/Contents/Resources/"
 # Ảnh không kèm trong repo: có thì dùng, không thì app dùng icon mặc định
@@ -29,7 +30,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleName</key><string>GifCat</string>
-  <key>CFBundleIdentifier</key><string>local.gitcat</string>
+  <key>CFBundleIdentifier</key><string>${BUNDLE_ID:-local.gitcat}</string>
   <key>CFBundleExecutable</key><string>GifCat</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -43,4 +44,4 @@ EOF
 # Ký bằng chứng chỉ cố định (nếu máy có) để Keychain không hỏi lại sau mỗi lần đóng gói
 ID="$(security find-identity -v -p codesigning | awk '/"Apple Development/ {print $2; exit}')"
 codesign --force --sign "${ID:--}" "$APP"
-echo "Đã đóng gói $PWD/$APP"
+echo "Đã đóng gói $APP"

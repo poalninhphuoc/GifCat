@@ -8,12 +8,14 @@ struct ContentView: View {
     @FocusState private var focus: FocusTarget?
     @AppStorage("maxMB") private var maxMB = 5
     @AppStorage("autoPush") private var autoPush = false
+    @AppStorage("removeBG") private var removeBG = true
     @AppStorage("stickerMode") private var mode = "speed"
     @AppStorage("appearance") private var appearance = "auto"
-    @State private var monitor: Any?
+    @Environment(\.openWindow) private var openWindow
     @AppStorage("sidebarSmall") private var small = false
     @State private var detailWidth: CGFloat = 800
     @State private var barTip: LinkTip?
+    @AppStorage("videoList") private var asList = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -25,6 +27,8 @@ struct ContentView: View {
             ZStack {
                 SmokeBackground()
                 if m.section == .settings { TelegramSettings(m: m) }
+                else if m.section == .vault { VaultView(m: m, vault: m.vault) }
+                else if m.section == .storage { StorageView(m: m) }
                 else if m.section == .packs { PacksView(m: m) }
                 else { library }
             }
@@ -55,6 +59,7 @@ struct ContentView: View {
             }
         }
         .modifier(CategoryDialogs(m: m))
+        .modifier(HideDialog(m: m, vault: m.vault))
         .toolbar(removing: .title)
         // Thanh tiêu đề giống nhau ở mọi màn. Khi có lớp phủ thì thay bằng một món trong suốt:
         // gỡ hết thì macOS thu thanh lại, cả giao diện bị nhảy.
@@ -89,14 +94,16 @@ struct ContentView: View {
             }
         }
         .dropDestination(for: URL.self) { urls, _ in m.add(urls); return true }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in m.reload() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in m.refresh() }
+        .background(WindowReader { if let w = $0 { m.window = w } })
         .onChange(of: m.detail?.url) { if m.detail != nil { m.endTyping() } }
         .onAppear {
             applyAppearance()
             // Mở app không tự nhảy con trỏ vào ô nhập, để phím tắt dùng được ngay
             DispatchQueue.main.async { m.endTyping() }
-            if monitor == nil {
-                monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel]) { event in
+            m.openMain = { openWindow(id: "main"); NSApp.activate() }
+            if m.monitor == nil {
+                m.monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel]) { event in
                     MainActor.assumeIsolated { event.type == .scrollWheel ? m.handleScroll(event) : m.handleKey(event) } ? nil : event
                 }
             }
@@ -106,7 +113,7 @@ struct ContentView: View {
     }
 
     private func focusLinkField() {
-        let hint = String(localized: "Dán link video X hoặc .mp4 — bấm ⌘V là tải luôn")
+        let hint = String(localized: "Dán link bài X (video, ảnh) hoặc ảnh — bấm ⌘V là thêm luôn")
         func find(_ v: NSView) -> NSTextField? {
             if let t = v as? NSTextField, t.placeholderString == hint || t.placeholderAttributedString?.string == hint { return t }
             return v.subviews.lazy.compactMap(find).first
@@ -149,7 +156,9 @@ struct ContentView: View {
             }
             .scrollClipDisabled(small) // để nhãn rê chuột không bị cắt
             .zIndex(1)
+            sideRow(.vault)
             sideRow(.packs)
+            sideRow(.storage)
             sideRow(.settings)
             Button { m.showHelp = true } label: {
                 HStack(spacing: 8) {
@@ -270,7 +279,7 @@ struct ContentView: View {
                     Text(s.title).lineLimit(1)
                     Spacer(minLength: 4)
                     if !s.isPage {
-                        Text("\(m.items(in: s).count)").font(.callout).monospacedDigit().foregroundStyle(.secondary)
+                        Text("\(m.count(in: s))").font(.callout).monospacedDigit().foregroundStyle(.secondary)
                     }
                 }
             }
@@ -282,7 +291,7 @@ struct ContentView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .modifier(SideTip(text: s.isPage ? s.title : "\(s.title) · \(m.items(in: s).count)", on: small))
+        .modifier(SideTip(text: s.isPage ? s.title : "\(s.title) · \(m.count(in: s))", on: small))
     }
 
     // MARK: Thư viện
@@ -302,11 +311,17 @@ struct ContentView: View {
             }
             .font(.callout)
             .foregroundStyle(.secondary)
-            if m.section.isVideo { videoList } else { grid }
+            JobRows(m: m, list: m.jobs)
+            if m.section.isVideo {
+                Text("Video đã có GIF thì xoá được cho nhẹ máy. Sổ vẫn nhớ tên nên dán lại link cũ sẽ không tải trùng.")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if m.section.isVideo && asList { videoList } else { grid }
         }
         .pagePadding()
         .safeAreaInset(edge: .bottom) {
-            if m.multi || (m.section.isVideo && !m.selection.isEmpty) { dock.padding(.bottom, 14) }
+            if m.multi { dock.padding(.bottom, 14) }
         }
     }
 
@@ -330,7 +345,7 @@ struct ContentView: View {
     var linkBar: some View {
         HStack(spacing: 8) {
             Image(systemName: "link").foregroundStyle(.secondary)
-            TextField("Dán link video X hoặc .mp4 — bấm ⌘V là tải luôn", text: $m.link)
+            TextField("Dán link bài X (video, ảnh) hoặc ảnh — bấm ⌘V là thêm luôn", text: $m.link)
                 .textFieldStyle(.plain)
                 .focused($focus, equals: .link)
                 .onSubmit { startDownload() }
@@ -339,12 +354,16 @@ struct ContentView: View {
     }
 
     @ViewBuilder var linkActions: some View {
+        Toggle(isOn: $removeBG) {
+            Label("Xoá nền ảnh", systemImage: "wand.and.stars").labelStyle(.iconOnly)
+        }
+        .help(removeBG ? String(localized: "Đang bật: ảnh thêm vào sẽ được xoá nền") : String(localized: "Đang tắt: giữ nguyên nền ảnh"))
         Toggle(isOn: $autoPush) {
             Label("Tự đẩy Telegram", systemImage: autoPush ? "paperplane.fill" : "paperplane").labelStyle(.iconOnly)
         }
         .onHover { barTip = $0 ? .push : nil }
         Button { startDownload() } label: { Label("Tải về", systemImage: "arrow.down.circle.fill").labelStyle(.iconOnly) }
-            .disabled(m.link.isEmpty || m.busy)
+            .disabled(m.link.isEmpty)
             .onHover { barTip = $0 ? .download : nil }
     }
 
@@ -382,22 +401,28 @@ struct ContentView: View {
                     .disabled(m.visible.isEmpty)
                     .tip(String(localized: "Chọn mọi bản trừ bản đầu mỗi nhóm"), .bottom)
             }
+            Button { m.toggleMulti() } label: {
+                Label(m.multi ? String(localized: "Xong") : String(localized: "Chọn nhiều"), systemImage: m.multi ? "checkmark.circle.fill" : "checklist")
+                    .labelStyle(.iconOnly)
+            }
+            .buttonStyle(.glass)
+            .tip(m.multi ? String(localized: "Xong") + "  (Esc)" : String(localized: "Chọn nhiều"), .bottom)
             if !m.section.isVideo {
-                Button { m.toggleMulti() } label: {
-                    Label(m.multi ? String(localized: "Xong") : String(localized: "Chọn nhiều"), systemImage: m.multi ? "checkmark.circle.fill" : "checklist")
-                        .labelStyle(.iconOnly)
-                }
-                .buttonStyle(.glass)
-                .tip(m.multi ? String(localized: "Xong") + "  (Esc)" : String(localized: "Chọn nhiều"), .bottom)
                 Button { m.startSwipe() } label: { Label("Quẹt", systemImage: "rectangle.stack").labelStyle(.iconOnly) }
                     .buttonStyle(.glassProminent)
                     .tip(String(localized: "Quẹt") + "  (⌘D)", .bottom)
             }
             if m.section.isVideo {
-                Button { m.selectDeletable() } label: { Label("Chọn hết bản xoá được", systemImage: "checklist").labelStyle(.iconOnly) }
+                Button { m.selectDeletable() } label: { Label("Chọn hết bản xoá được", systemImage: "sparkles").labelStyle(.iconOnly) }
                     .tip(String(localized: "Chọn hết bản xoá được"), .bottom)
                     .buttonStyle(.glass)
                     .disabled(m.visible.isEmpty)
+                Button { asList.toggle() } label: {
+                    Label(asList ? String(localized: "Xem dạng lưới") : String(localized: "Xem dạng danh sách"),
+                          systemImage: asList ? "square.grid.2x2" : "list.bullet").labelStyle(.iconOnly)
+                }
+                .buttonStyle(.glass)
+                .tip(asList ? String(localized: "Xem dạng lưới") : String(localized: "Xem dạng danh sách"), .bottom)
             } else {
                 Menu {
                     options
@@ -438,6 +463,7 @@ struct ContentView: View {
                 m.columns = max(1, Int((width - 8 - rail + 12) / (140 + 12)))
             }
         }
+        .id(m.section) // mỗi màn mở ra từ đầu trang
         .contentShape(Rectangle())
         .onTapGesture { m.endTyping(); m.clearSelection() }
         .onChange(of: m.cursor) { if let c = m.cursor { proxy.scrollTo(c) } }
@@ -452,7 +478,7 @@ struct ContentView: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text(group.id).font(.headline)
-                Text("\(group.items.count) ảnh").font(.callout).foregroundStyle(.secondary).monospacedDigit()
+                Text(m.section.isVideo ? String(localized: "\(group.items.count) video") : String(localized: "\(group.items.count) ảnh")).font(.callout).foregroundStyle(.secondary).monospacedDigit()
                 Spacer()
                 Button { m.toggleGroup(group) } label: { Image(systemName: all ? "checkmark.circle.fill" : "checkmark.circle") }
                     .help(all ? String(localized: "Bỏ chọn nhóm") : String(localized: "Chọn nhóm"))
@@ -479,18 +505,19 @@ struct ContentView: View {
             ForEach(items) { item in
                 let name = item.name
                 Card(item: item, picked: m.picked.contains(item.url), hasSticker: m.stickers.contains(name),
-                     isPushed: m.pushed.contains(name), animates: m.deck == nil && m.detail == nil,
+                     isPushed: m.pushed.contains(name), hasGif: m.hasGif(name), animates: m.deck == nil && m.detail == nil,
                      focused: m.cursor == item.url && m.picked.contains(item.url),
                      multi: m.multi, busy: m.busy) { action in
                         switch action {
                         case .push: m.pushItems([item])
                         case .sticker: m.makeStickers([item.url])
-                        case .delete: m.askDeleteGifs([item])
+                        case .cutout: m.removeBackground([item])
+                        case .trim: m.openTrim(name)
+                        case .delete: item.isVideo ? m.askDeleteVideos([item]) : m.askDeleteGifs([item])
                         }
                     }
-                    .onTapGesture { m.click(item.url, NSEvent.modifierFlags) }
-                    .onDrag { NSItemProvider(object: item.url as NSURL) }
-                    .contextMenu { gifMenu(item) }
+                    .modifier(ItemInput(m: m, item: item))
+                    .contextMenu { if item.isVideo { videoMenu(item) } else { gifMenu(item) } }
                     .id(item.url)
             }
         }
@@ -505,42 +532,49 @@ struct ContentView: View {
         Button { m.openTrim(item.name) } label: { Label("Cắt đoạn làm sticker…", systemImage: "scissors") }
             .disabled(m.busy || !FileManager.default.fileExists(atPath: dir("mp4/\(item.name).mp4").path))
         Button { NSWorkspace.shared.activateFileViewerSelecting(targets.map(\.url)) } label: { Label("Hiện trong Finder", systemImage: "folder") }
+        Button { m.askHide(targets.map(\.name)) } label: { Label("Chuyển vào khu ẩn…", systemImage: "lock") }.disabled(m.busy)
         Button { m.redo(item.name) } label: { Label("Làm lại GIF này", systemImage: "arrow.clockwise") }
             .disabled(m.busy || !FileManager.default.fileExists(atPath: dir("mp4/\(item.name).mp4").path))
         Divider()
         Button(role: .destructive) { m.askDeleteGifs(targets) } label: { Label("Xoá…", systemImage: "trash") }.disabled(m.busy)
     }
 
+    @ViewBuilder func videoMenu(_ item: Item) -> some View {
+        let targets = m.picked.contains(item.url) ? m.selection : [item]
+        Button { m.detail = item } label: { Label("Xem video", systemImage: "play") }
+        Button { NSWorkspace.shared.open(item.url) } label: { Label("Mở bằng app khác", systemImage: "arrow.up.forward.app") }
+        Button { m.openTrim(item.name) } label: { Label("Cắt đoạn làm sticker…", systemImage: "scissors") }.disabled(m.busy)
+        Button { m.pushItems(targets) } label: { Label("Đẩy sticker lên Telegram", systemImage: "paperplane") }.disabled(m.busy)
+        Button { NSWorkspace.shared.activateFileViewerSelecting(targets.map(\.url)) } label: { Label("Hiện trong Finder", systemImage: "folder") }
+        Button { m.askHide(targets.map(\.name)) } label: { Label("Chuyển vào khu ẩn…", systemImage: "lock") }.disabled(m.busy)
+        Divider()
+        Button(role: .destructive) { m.askDeleteVideos(targets) } label: { Label("Xoá…", systemImage: "trash") }.disabled(m.busy)
+    }
+
     var videoList: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Video đã có GIF thì xoá được cho nhẹ máy. Sổ vẫn nhớ tên nên dán lại link cũ sẽ không tải trùng.")
-                .font(.callout).foregroundStyle(.secondary)
-            ScrollView {
-                if m.visible.isEmpty { empty }
-                else {
-                    LazyVStack(spacing: 0) {
-                        ForEach(m.visible) { item in
-                            let group = m.section == .videosDup
-                                ? m.duplicates.firstIndex { $0.contains(item) }.map { $0 + 1 } : nil
-                            VideoRow(item: item, picked: m.picked.contains(item.url), hasGif: m.hasGif(item.name),
-                                     hasSticker: m.stickers.contains(item.name), isPushed: m.pushed.contains(item.name),
-                                     group: group) { m.openTrim(item.name) }
-                                // Ở danh sách, bấm là tích/bỏ tích; Shift chọn cả dải
-                                .onTapGesture { m.click(item.url, NSEvent.modifierFlags) }
-                                .simultaneousGesture(TapGesture(count: 2).onEnded { NSWorkspace.shared.open(item.url) })
-                                .contextMenu {
-                                    Button { m.openTrim(item.name) } label: { Label("Cắt đoạn làm sticker…", systemImage: "scissors") }.disabled(m.busy)
-                                    Button { NSWorkspace.shared.open(item.url) } label: { Label("Phát video", systemImage: "play") }
-                                    Button { NSWorkspace.shared.activateFileViewerSelecting([item.url]) } label: { Label("Hiện trong Finder", systemImage: "folder") }
-                                    Button(role: .destructive) { m.askDeleteVideos([item]) } label: { Label("Xoá…", systemImage: "trash") }.disabled(m.busy)
-                                }
-                            Divider()
-                        }
+        ScrollViewReader { proxy in
+        ScrollView {
+            if m.visible.isEmpty { empty }
+            else {
+                LazyVStack(spacing: 0) {
+                    ForEach(m.visible) { item in
+                        let group = m.section == .videosDup
+                            ? m.duplicates.firstIndex { $0.contains(item) }.map { $0 + 1 } : nil
+                        VideoRow(item: item, picked: m.picked.contains(item.url), hasGif: m.hasGif(item.name),
+                                 hasSticker: m.stickers.contains(item.name), isPushed: m.pushed.contains(item.name),
+                                 group: group, multi: m.multi) { m.openTrim(item.name) }
+                            .modifier(ItemInput(m: m, item: item))
+                            .contextMenu { videoMenu(item) }
+                            .id(item.url)
+                        Divider()
                     }
-                    .panel(16)
-                    .padding(2)
                 }
+                .panel(16)
+                .padding(2)
             }
+        }
+        .onAppear { m.columns = 1 }
+        .onChange(of: m.cursor) { if let c = m.cursor { proxy.scrollTo(c) } }
         }
     }
 
@@ -555,7 +589,7 @@ struct ContentView: View {
 
     private var emptyHint: String {
         switch m.section {
-        case .all: String(localized: "Dán link hoặc kéo video mp4 vào cửa sổ này.")
+        case .all: String(localized: "Dán link, dán ảnh hoặc kéo ảnh/video vào cửa sổ này.")
         case .similar: String(localized: "Không thấy GIF nào nhìn giống nhau.")
         case .category: String(localized: "Ở màn Tất cả, bấm Chọn nhiều, tích ảnh rồi bấm Gắn loại.")
         default: ""
@@ -569,13 +603,17 @@ struct ContentView: View {
         return HStack(spacing: 10) {
             if m.section.isVideo {
                 Text("Đã chọn \(chosen.count) video · \(byteText(chosen.reduce(0) { $0 + $1.size }))").fontWeight(.semibold)
-                dockButton("Chuyển vào Thùng rác…", "trash") { m.askDeleteVideos(chosen) }
+                dockButton("Chọn tất cả", "checkmark.circle", hint: "⌘A") { m.selectAll() }
+                dockButton("Chuyển vào khu ẩn…", "lock") { m.askHide(chosen.map(\.name)) }.disabled(chosen.isEmpty)
+                dockButton("Chuyển vào Thùng rác…", "trash", hint: "⌫") { m.askDeleteVideos(chosen) }.disabled(chosen.isEmpty)
+                dockButton("Xong", "xmark", hint: "Esc") { m.toggleMulti() }
             } else {
                 Text("\(chosen.count)").font(.title3.weight(.semibold)).monospacedDigit().padding(.horizontal, 6)
                     .tip(String(localized: "Đã chọn \(chosen.count)"))
                 dockButton("Chọn tất cả", "checkmark.circle", hint: "⌘A") { m.selectAll() }
                 Group {
                     dockButton("Tạo sticker", "face.smiling", hint: "⌘K") { m.makeStickers(chosen.map(\.url)) }
+                    dockButton("Xoá nền ảnh", "wand.and.stars") { m.removeBackground(chosen) }
                     dockButton("Đẩy lên Telegram", "paperplane", hint: "⇧⌘P") { m.pushItems(chosen) }
                     Menu { CategoryMenu(m: m, names: chosen.map(\.name)) } label: { Label("Gắn loại", systemImage: "tag").labelStyle(.iconOnly) }
                         .fixedSize()
@@ -583,6 +621,7 @@ struct ContentView: View {
                     Menu { options } label: { Label("Tuỳ chọn", systemImage: "slider.horizontal.3").labelStyle(.iconOnly) }
                         .fixedSize()
                         .tip(String(localized: "Tuỳ chọn"))
+                    dockButton("Chuyển vào khu ẩn…", "lock") { m.askHide(chosen.map(\.name)) }
                     dockButton("Xoá…", "trash", hint: "⌫") { m.askDeleteGifs(chosen) }
                 }
                 .disabled(chosen.isEmpty)
@@ -603,6 +642,23 @@ struct ContentView: View {
     }
 }
 
+/// Bấm để xem / tích, và kéo ra ngoài. Đang tích nhiều cái thì kéo cả nhóm.
+private struct ItemInput: ViewModifier {
+    @ObservedObject var m: Model
+    let item: Item
+
+    func body(content: Content) -> some View {
+        content
+            .onTapGesture { m.click(item.url, NSEvent.modifierFlags) }
+            .onDrag { NSItemProvider(object: item.url as NSURL) }
+            .overlay {
+                if m.multi && m.picked.count > 1 && m.picked.contains(item.url) {
+                    MultiDrag(urls: m.selection.map(\.url)) { m.click(item.url, $0) }
+                }
+            }
+    }
+}
+
 /// Nhãn bên phải, chỉ cần khi thanh bên đang thu gọn.
 private struct SideTip: ViewModifier {
     let text: String
@@ -614,11 +670,15 @@ private struct SideTip: ViewModifier {
 
 @main
 struct GifCatApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var m = Model()
+    @AppStorage("menuBar") private var menuBar = true
 
     var body: some Scene {
         Window("GifCat", id: "main") { ContentView(m: m) }
             .defaultSize(width: 1100, height: 740)
             .commands { AppCommands(m: m) }
+        MenuBarExtra("GifCat", systemImage: "cat", isInserted: $menuBar) { MenuBarPanel(m: m, vault: m.vault) }
+            .menuBarExtraStyle(.window)
     }
 }

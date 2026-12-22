@@ -7,6 +7,8 @@ final class Store {
 
     init(_ file: URL) {
         if sqlite3_open(file.path, &db) != SQLITE_OK { sqlite3_close(db); db = nil }
+        // Dòng đã xoá thì ghi đè luôn, để tên ảnh chuyển vào khu ẩn không còn sót trong file
+        run("PRAGMA secure_delete = ON")
         run("CREATE TABLE IF NOT EXISTS gif(name TEXT PRIMARY KEY, added TEXT NOT NULL DEFAULT (datetime('now','localtime')))")
         run("CREATE TABLE IF NOT EXISTS pushed(pack TEXT NOT NULL, name TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now','localtime')), PRIMARY KEY(pack, name))")
         // Mã sticker trên Telegram, để gỡ khỏi gói thì bỏ luôn dấu "đã đẩy" (bản cũ chưa có cột này)
@@ -60,4 +62,48 @@ final class Store {
     }
     func addTag(_ gif: String, _ category: String) { run("INSERT OR IGNORE INTO tag(category, gif) VALUES(?, ?)", [category, gif]) }
     func removeTag(_ gif: String, _ category: String) { run("DELETE FROM tag WHERE category = ? AND gif = ?", [category, gif]) }
+
+    // MARK: Khu ẩn và sao lưu
+
+    /// Dấu đã đẩy của một ảnh.
+    struct PushedMark: Codable, Equatable { var pack, uid, at: String }
+
+    func marks(_ name: String) -> [PushedMark] {
+        run("SELECT pack || char(31) || ifnull(uid, '') || char(31) || at FROM pushed WHERE name = ?", [name]).compactMap {
+            let p = $0.components(separatedBy: "\u{1f}")
+            return p.count == 3 ? PushedMark(pack: p[0], uid: p[1], at: p[2]) : nil
+        }
+    }
+    func categories(of name: String) -> [String] { run("SELECT category FROM tag WHERE gif = ?", [name]) }
+
+    /// Bỏ mọi dấu vết của một ảnh khỏi sổ.
+    func forget(_ name: String) {
+        run("DELETE FROM gif WHERE name = ?", [name])
+        run("DELETE FROM pushed WHERE name = ?", [name])
+        run("DELETE FROM tag WHERE gif = ?", [name])
+    }
+
+    func restore(_ name: String, categories: [String], marks: [PushedMark]) {
+        for c in categories { addCategory(c); addTag(name, c) }
+        for m in marks {
+            run("INSERT OR IGNORE INTO pushed(pack, name, at) VALUES(?, ?, ?)", [m.pack, name, m.at])
+            if !m.uid.isEmpty { setUID(m.uid, name: name, pack: m.pack) }
+        }
+    }
+
+    /// Chép sổ ra một file riêng, trọn vẹn dù app đang mở.
+    func copy(to file: URL) -> Bool {
+        run("VACUUM INTO ?", [file.path])
+        return FileManager.default.fileExists(atPath: file.path)
+    }
+
+    /// Thêm những dòng còn thiếu từ một sổ khác; dòng đang có giữ nguyên.
+    func merge(from file: URL) {
+        run("ATTACH DATABASE ? AS old", [file.path])
+        for table in ["gif(name, added)", "category(name)", "tag(category, gif)", "pushed(pack, name, at, uid)"] {
+            let parts = table.split(separator: "(")
+            run("INSERT OR IGNORE INTO main.\(table) SELECT \(parts[1].dropLast()) FROM old.\(parts[0])")
+        }
+        run("DETACH DATABASE old")
+    }
 }

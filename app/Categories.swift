@@ -9,8 +9,10 @@ enum CategoryDialog: Equatable {
 
 extension Model {
     func reloadCategories() {
-        categories = store.categories().sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-        members = Dictionary(uniqueKeysWithValues: categories.map { ($0, store.members($0)) })
+        let names = store.categories().sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        if names != categories { categories = names }
+        let tagged = Dictionary(uniqueKeysWithValues: names.map { ($0, store.members($0)) })
+        if tagged != members { members = tagged }
     }
 
     /// Cả nhóm đã có loại này thì gỡ, còn không thì gắn cho đủ.

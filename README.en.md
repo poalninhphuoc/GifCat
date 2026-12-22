@@ -18,6 +18,10 @@ A macOS app that downloads videos, turns them into GIFs and video stickers, and 
 - Manage sticker packs: create, rename and delete packs; remove, re-emoji and reorder stickers.
 - Choose which part of the video and which frame to keep.
 - Push stickers to your Telegram pack, with a swipe mode for quick review.
+- Watch videos in the app as a grid or list, and drag one or many files to other apps.
+- A hidden area opened with a password or Touch ID: encrypt files, or only hide them in the app.
+- A download queue for many links, plus quick paste and drop at the notch or from the menu bar.
+- See and clean up storage, back up and restore the whole library.
 - Filter, search, find duplicate videos; deleted files go to the Trash.
 - English and Vietnamese interface, following your system language.
 - A few sample cat GIFs on first launch, which you can delete like any other.
@@ -46,14 +50,21 @@ This creates `GifCat.app` in the repository root.
 ## Set up the Telegram bot
 
 1. Create a bot with [@BotFather](https://t.me/BotFather) and copy its token.
-2. In the app, open **Telegram Settings** (`⌘,`) and paste the token.
+2. In the app, open **Settings** (`⌘,`) and paste the token.
 3. Send `/start` to your bot, then press **Get ID**.
 
 The token is stored in your Keychain, not in a file.
 
 ## Where your files are
 
-By default in `~/Pictures/GifCat`: `mp4/` (source videos), `gif/`, `sticker/` (`.webm`) and `gitcat.db` (which stickers were pushed). If `gitcat.db` already exists next to the app or in `~/gitCat`, that folder is used instead.
+By default in `~/Pictures/GifCat`: `mp4/` (source videos), `gif/`, `sticker/` (`.webm`) and `gitcat.db` (which stickers were pushed). If `gitcat.db` already exists next to the app or in `~/gitCat`, that folder is used instead. `img/` holds originals of GIFs made from still images.
+
+### Hidden area
+
+- Encrypted items live in `vault/` (AES-GCM). The key is protected by your password (PBKDF2), a recovery code and, if turned on, Touch ID through the Secure Enclave.
+- **If you lose both the password and the recovery code, encrypted files cannot be recovered.** Items that are only hidden stay readable in `.hidden/`.
+- Old copies in Time Machine, stickers already on Telegram and files copied elsewhere are not affected.
+- Dragging a file out creates a temporary unencrypted copy, deleted when you lock the area or reopen the app.
 
 ## Command line
 

@@ -17,12 +17,22 @@ enum GifCache {
 
     static func data(_ url: URL) -> Data? { cache.object(forKey: url as NSURL) as Data? }
 
+    static func forget(_ url: URL) { cache.removeObject(forKey: url as NSURL) }
+
+    @discardableResult
+    private static func read(_ url: URL) -> Data? {
+        if let d = data(url) { return d }
+        guard let d = try? Data(contentsOf: url) else { return nil }
+        cache.setObject(d as NSData, forKey: url as NSURL, cost: d.count)
+        return d
+    }
+
+    static func load(_ url: URL) async -> Data? {
+        await Task.detached(priority: .userInitiated) { read(url) }.value
+    }
+
     static func preload(_ urls: [URL]) {
-        Task.detached(priority: .userInitiated) {
-            for url in urls where data(url) == nil {
-                if let d = try? Data(contentsOf: url) { cache.setObject(d as NSData, forKey: url as NSURL, cost: d.count) }
-            }
-        }
+        Task.detached(priority: .userInitiated) { for url in urls { read(url) } }
     }
 }
 
@@ -30,6 +40,8 @@ struct GifView: NSViewRepresentable {
     let url: URL
     /// Tắt khi ảnh bị màn khác che, đỡ tốn máy.
     var animates = true
+    /// Hiện tạm trong lúc đọc file GIF ở luồng nền.
+    var poster: NSImage?
     func makeNSView(context: Context) -> NSImageView {
         let v = PassiveImageView()
         v.animates = true
@@ -37,7 +49,15 @@ struct GifView: NSViewRepresentable {
         v.unregisterDraggedTypes()
         v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         v.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
-        v.image = GifCache.data(url).flatMap { NSImage(data: $0) } ?? NSImage(contentsOf: url)
+        if let ready = GifCache.data(url) { v.image = NSImage(data: ready) }
+        else {
+            v.image = poster
+            let url = url
+            Task { @MainActor [weak v] in
+                guard let data = await GifCache.load(url), let v else { return }
+                v.image = NSImage(data: data)
+            }
+        }
         v.animates = animates && context.environment.appearsActive
         return v
     }
@@ -50,11 +70,18 @@ struct GifView: NSViewRepresentable {
 // MARK: Lưới GIF
 
 enum CardAction: CaseIterable {
-    case push, sticker, delete
+    case push, sticker, cutout, trim, delete
+
+    static let forVideo: [CardAction] = [.push, .trim, .delete]
+    @MainActor static func forGif(_ name: String) -> [CardAction] {
+        ImageImport.canCutout(name) ? [.push, .sticker, .cutout, .delete] : [.push, .sticker, .delete]
+    }
     var icon: String {
         switch self {
         case .push: "paperplane.fill"
         case .sticker: "face.smiling"
+        case .cutout: "wand.and.stars"
+        case .trim: "scissors"
         case .delete: "trash"
         }
     }
@@ -62,6 +89,8 @@ enum CardAction: CaseIterable {
         switch self {
         case .push: String(localized: "Đẩy lên Telegram")
         case .sticker: String(localized: "Tạo sticker")
+        case .cutout: String(localized: "Xoá nền ảnh")
+        case .trim: String(localized: "Cắt đoạn làm sticker…")
         case .delete: String(localized: "Xoá…")
         }
     }
@@ -72,6 +101,7 @@ struct Card: View {
     let picked: Bool
     let hasSticker: Bool
     let isPushed: Bool
+    var hasGif = true
     var animates = true
     /// Ảnh vừa bấm / đang đứng bằng mũi tên.
     var focused = false
@@ -86,12 +116,26 @@ struct Card: View {
     var body: some View {
         Color.clear
             .aspectRatio(1, contentMode: .fit)
-            .overlay { GifView(url: item.url, animates: animates && (hover || focused)).id(item.date).aspectRatio(item.ratio, contentMode: .fill) }
+            .overlay { PosterView(item: item) }
+            .overlay {
+                // Chỉ đọc cả GIF / video khi thật sự cần chuyển động
+                if animates && (hover || focused) {
+                    if item.isVideo { VideoPeek(asset: AVURLAsset(url: item.url)) }
+                    else { GifView(url: item.url, poster: Posters.cached(item)).aspectRatio(item.ratio, contentMode: .fill) }
+                }
+            }
+            .id(item.date)
             .clipShape(RoundedRectangle(cornerRadius: 16))
             .allowsHitTesting(false)
             .overlay(alignment: .bottomLeading) {
-                if isPushed { tag(String(localized: "Đã đẩy"), "paperplane.fill") }
-                else if hasSticker { tag(String(localized: "Có sticker"), "face.smiling.inverse") }
+                HStack(spacing: -6) {
+                    if item.isVideo {
+                        if hasGif { tag(String(localized: "Đã có GIF"), "checkmark") }
+                        else { tag(String(localized: "Chưa chuyển"), "circle.dashed") }
+                    }
+                    if isPushed { tag(String(localized: "Đã đẩy"), "paperplane.fill") }
+                    else if hasSticker { tag(String(localized: "Có sticker"), "face.smiling.inverse") }
+                }
             }
             .overlay(alignment: .topLeading) {
                 if multi {
@@ -104,7 +148,8 @@ struct Card: View {
                 }
             }
             .overlay(alignment: .bottomTrailing) {
-                if isNew {
+                if item.isVideo { LengthTag(item: item).padding(6).allowsHitTesting(false) }
+                else if isNew {
                     Text("NEW")
                         .font(.caption2.weight(.heavy))
                         .foregroundStyle(.white)
@@ -133,7 +178,7 @@ struct Card: View {
 
     private var actions: some View {
         HStack(spacing: 4) {
-            ForEach(CardAction.allCases, id: \.self) { action in
+            ForEach(item.isVideo ? CardAction.forVideo : CardAction.forGif(item.name), id: \.self) { action in
                 OverlayButton(icon: action.icon) { act(action) }
                 .disabled(busy)
                 .tip(action.help)
@@ -155,28 +200,6 @@ struct Card: View {
 
 // MARK: Video gốc
 
-struct Thumb: View {
-    let url: URL
-    @State private var image: NSImage?
-    var body: some View {
-        ZStack {
-            Color.primary.opacity(0.08)
-            if let image { Image(nsImage: image).resizable().scaledToFill() }
-            else { Image(systemName: "film").foregroundStyle(.secondary) }
-        }
-        .frame(width: 48, height: 48)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .task(id: url) {
-            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
-            generator.appliesPreferredTrackTransform = true
-            generator.maximumSize = CGSize(width: 192, height: 192)
-            if let frame = try? await generator.image(at: .zero).image {
-                image = NSImage(cgImage: frame, size: .zero)
-            }
-        }
-    }
-}
-
 struct VideoRow: View {
     let item: Item
     let picked: Bool
@@ -184,14 +207,20 @@ struct VideoRow: View {
     let hasSticker: Bool
     let isPushed: Bool
     let group: Int?
+    let multi: Bool
     let trim: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: picked ? "checkmark.square.fill" : "square")
-                .font(.title3)
-                .foregroundStyle(picked ? Color.ring : .secondary)
-            Thumb(url: item.url)
+            if multi {
+                Image(systemName: picked ? "checkmark.square.fill" : "square")
+                    .font(.title3)
+                    .foregroundStyle(picked ? Color.ring : .secondary)
+            }
+            PosterView(item: item)
+                .frame(width: 48, height: 48)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .allowsHitTesting(false)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.name).lineLimit(1).truncationMode(.middle)
                 Text(item.date.formatted(date: .numeric, time: .shortened) + (group.map { String(localized: " · nhóm trùng \($0)") } ?? ""))
@@ -226,12 +255,21 @@ struct DetailView: View {
         HStack(spacing: 0) {
             ZStack {
                 Color.black
-                GifView(url: item.url).id(item.url.path + "\(item.date)")
+                Group {
+                    if item.isVideo { VideoPlayerBox(asset: AVURLAsset(url: item.url), playback: m.playback) }
+                    else {
+                        GifView(url: item.url, poster: Posters.cached(item))
+                            .contentShape(Rectangle())
+                            .onDrag { NSItemProvider(object: item.url as NSURL) }
+                    }
+                }
+                .id(item.url.path + "\(item.date)")
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .leading) { arrow(-1, "chevron.left", String(localized: "Ảnh trước (←)")) }
             .overlay(alignment: .trailing) { arrow(1, "chevron.right", String(localized: "Ảnh sau (→)")) }
-            .overlay(alignment: .bottom) {
+            // Chân video là thanh tua, nên dòng trạng thái nằm trên
+            .overlay(alignment: item.isVideo ? .top : .bottom) {
                 if m.busy || !m.progress.planned.isEmpty {
                     HStack(spacing: 8) {
                         Text(m.status).font(.callout).lineLimit(2)
@@ -274,13 +312,25 @@ struct DetailView: View {
             tool(pushedHere ? String(localized: "Đã đẩy lên gói này") : String(localized: "Đẩy sticker lên Telegram") + "  (P)",
                  pushedHere ? "paperplane.fill" : "paperplane") { m.pushItems([item]) }
                 .disabled(m.busy || pushedHere)
+            Image(systemName: "hand.draw")
+                .font(.system(size: 16))
+                .frame(width: 36, height: 36)
+                .contentShape(Rectangle())
+                .onDrag { NSItemProvider(object: item.url as NSURL) }
+                .tip(String(localized: "Giữ và kéo file này ra ngoài"), .leading)
             tool(String(localized: "Cắt đoạn làm sticker…") + "  (T)", "scissors") { m.openTrim(name) }
                 .disabled(m.busy || !hasVideo)
-            tool(String(localized: "Làm lại GIF") + "  (R)", "arrow.clockwise") { m.redo(name) }
+            if !item.isVideo && ImageImport.canCutout(name) {
+                tool(String(localized: "Xoá nền ảnh"), "wand.and.stars") { m.removeBackground([item]) }
+                    .disabled(m.busy)
+            }
+            tool((m.hasGif(name) ? String(localized: "Làm lại GIF") : String(localized: "Chuyển GIF")) + "  (R)", "arrow.clockwise") { m.redo(name) }
                 .disabled(m.busy || !hasVideo)
+            tool(String(localized: "Chuyển vào khu ẩn…"), "lock") { m.askHide([name]) }
+                .disabled(m.busy)
             tool(String(localized: "Hiện trong Finder") + "  (F)", "folder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
             Spacer()
-            tool(String(localized: "Xoá…") + "  (⌫)", "trash") { m.askDeleteGifs([item]) }
+            tool(String(localized: "Xoá…") + "  (⌫)", "trash") { item.isVideo ? m.askDeleteVideos([item]) : m.askDeleteGifs([item]) }
                 .disabled(m.busy)
         }
         .padding(.vertical, 12)
@@ -303,10 +353,10 @@ struct DetailView: View {
         let name = item.name
         return ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text("GIF · \(byteText(item.size))").font(.title3.bold())
+                Text("\(item.isVideo ? "Video" : "GIF") · \(byteText(item.size))").font(.title3.bold())
                 Text(name).foregroundStyle(.secondary).lineLimit(3).truncationMode(.middle).textSelection(.enabled)
                 HStack(spacing: 6) {
-                    Badge(text: String(localized: "Có GIF"), icon: "checkmark")
+                    if m.hasGif(name) { Badge(text: String(localized: "Có GIF"), icon: "checkmark") }
                     if m.stickers.contains(name) { Badge(text: String(localized: "Có sticker"), icon: "face.smiling") }
                     else { Badge(text: String(localized: "Chưa có sticker"), icon: "circle.dashed", on: false) }
                     if m.pushed.contains(name) { Badge(text: String(localized: "Đã đẩy"), icon: "paperplane") }
@@ -417,10 +467,13 @@ struct TelegramSettings: View {
     @AppStorage("packTitle") private var title = "GifCat"
     @AppStorage("emoji") private var emoji = "😺"
     @AppStorage("autoPush") private var auto = false
+    @AppStorage("notch") private var notch = true
+    @AppStorage("menuBar") private var menuBar = true
+    @AppStorage("notify") private var notify = true
     @State private var note = ""
 
     var body: some View {
-        ScrollPage(title: String(localized: "Cài đặt Telegram"), actions: {}) {
+        ScrollPage(title: String(localized: "Cài đặt"), actions: {}) {
             VStack(alignment: .leading, spacing: 14) {
                 box("Bot") {
                     row("Token bot") {
@@ -461,11 +514,24 @@ struct TelegramSettings: View {
                     }
                     if let url = m.packURL { Link(String(localized: "Mở gói sticker ↗"), destination: url) }
                 }
+                box(String(localized: "Tiện ích")) {
+                    toggle(String(localized: "Thả nhanh ở tai thỏ"), $notch).disabled(!Notch.available)
+                        .onChange(of: notch) { m.notch.update() }
+                    toggle(String(localized: "Biểu tượng trên menu bar"), $menuBar)
+                    toggle(String(localized: "Báo khi hàng đợi xong"), $notify)
+                    Text(Notch.available ? String(localized: "Đưa chuột lên tai thỏ để dán link, hoặc kéo link, ảnh, video thả vào đó. Bật một trong hai mục đầu thì đóng cửa sổ app vẫn chạy.")
+                                         : String(localized: "Màn hình này không có tai thỏ, dùng biểu tượng trên menu bar."))
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
             }
             .frame(maxWidth: 620, alignment: .leading)
         }
         .textFieldStyle(.roundedBorder)
         .onAppear { m.loadToken() }
+    }
+
+    private func toggle(_ label: String, _ on: Binding<Bool>) -> some View {
+        row(label) { Toggle("", isOn: on).toggleStyle(.switch).labelsHidden().accessibilityLabel(label); Spacer() }
     }
 
     private func box(_ head: String, @ViewBuilder _ content: () -> some View) -> some View {

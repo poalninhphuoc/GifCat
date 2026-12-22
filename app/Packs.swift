@@ -29,8 +29,8 @@ struct PacksView: View {
         ScrollPage(title: String(localized: "Gói sticker"), actions: { headerActions }) {
             VStack(alignment: .leading, spacing: 14) {
                 if m.token.isEmpty {
-                    Text("Chưa cài bot Telegram (mục Cài đặt Telegram).").foregroundStyle(.secondary)
-                    Button("Cài đặt Telegram…") { m.section = .settings }.buttonStyle(.glass)
+                    Text("Chưa cài bot Telegram (mục Cài đặt).").foregroundStyle(.secondary)
+                    Button("Cài đặt…") { m.section = .settings }.buttonStyle(.glass)
                 } else {
                     chips
                     detail

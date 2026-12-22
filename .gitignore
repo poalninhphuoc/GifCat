@@ -9,6 +9,10 @@ GifCat.app/
 gif/
 mp4/
 sticker/
+img/
+vault/
+.hidden/
+GifCat-sao-luu-*.zip
 gitcat.db
 
 # Ảnh chưa rõ bản quyền (bỏ hai dòng này nếu bạn thay bằng ảnh của mình)
