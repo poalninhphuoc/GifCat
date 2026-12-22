@@ -25,6 +25,8 @@ final class VaultSession: ObservableObject {
     let playback = Playback()
     private var posters: [String: NSImage] = [:]
     private var lastUse = Date.now
+    /// Số lần được yêu cầu khoá, để việc đang chạy nền biết là phải khoá lại khi xong.
+    private var locks = 0
     private var watchers: [Any] = []
     /// File giải mã tạm để kéo ra ngoài; xoá khi khoá và khi mở lại app.
     static let temp = FileManager.default.temporaryDirectory.appendingPathComponent("gifcat-vault")
@@ -67,7 +69,12 @@ final class VaultSession: ObservableObject {
     }
 
     func lock() {
-        guard state == .open else { return }
+        // Đang mở dở thì chưa có gì để khoá, nhưng phải nhớ: mở xong là khoá ngay
+        locks += 1
+        if state == .open { close() }
+    }
+
+    private func close() {
         vault.lock()
         detail = nil
         entries = []
@@ -77,7 +84,7 @@ final class VaultSession: ObservableObject {
         mustRenew = false
         error = ""
         try? FileManager.default.removeItem(at: Self.temp)
-        state = .locked
+        state = vault.exists ? .locked : .none
     }
 
     // MARK: Mở
@@ -100,7 +107,7 @@ final class VaultSession: ObservableObject {
         }
         working = true
         error = ""
-        let vault = vault
+        let vault = vault, before = locks
         Task {
             let problem: String? = await Task.detached {
                 do { try work(vault); return nil } catch { return error.localizedDescription }
@@ -115,7 +122,10 @@ final class VaultSession: ObservableObject {
                 if counts { fails = 0 }
                 then?()
             }
-            sync()
+            if locks != before {
+                close()
+                error = problem ?? ""
+            } else { sync() }
         }
     }
 
@@ -129,7 +139,7 @@ final class VaultSession: ObservableObject {
         guard !working else { return }
         working = true
         error = ""
-        let vault = vault
+        let vault = vault, before = locks
         Task {
             let result = await Task.detached { Result { try vault.create(password: password) } }.value
             var note = ""
@@ -141,7 +151,11 @@ final class VaultSession: ObservableObject {
             case .success(let made): code = made; error = note
             case .failure(let e): error = e.localizedDescription
             }
-            sync()
+            if locks != before {
+                let made = code != nil
+                close()
+                if made { error = String(localized: "Khu ẩn đã khoá trước khi kịp hiện mã khôi phục. Mở lại rồi tạo mã mới.") }
+            } else { sync() }
         }
     }
     func open(password: String) { attempt(counts: true) { try $0.open(password: password) } }

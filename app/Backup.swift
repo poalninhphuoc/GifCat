@@ -14,6 +14,8 @@ enum Backup {
     struct Report: Sendable {
         var added = 0, skipped = 0
         var vaultSkipped = false, vaultAdded = false
+        /// File bỏ qua vì đang nằm trong khu ẩn.
+        var hidden = 0
     }
 
     static func hasHidden(_ root: URL) -> Bool {
@@ -67,7 +69,8 @@ enum Backup {
     }
 
     /// Chỉ thêm thứ còn thiếu. Đang có khu ẩn thì không đụng tới nó.
-    static func restore(_ zip: URL, root: URL, merge: (_ book: URL, _ settings: [String: Any]) -> Void) throws -> Report {
+    /// `hidden`: tên các mục đang ở khu ẩn; bản sao lưu cũ có thể còn bản thường của chúng, không được đưa về lại.
+    static func restore(_ zip: URL, root: URL, hidden: Set<String> = [], merge: (_ book: URL, _ settings: [String: Any]) -> Void) throws -> Report {
         let fm = FileManager.default, stage = try temp()
         defer { try? fm.removeItem(at: stage) }
         try ditto(["-x", "-k", "--norsrc", zip.path, stage.path])
@@ -86,6 +89,7 @@ enum Backup {
             let to = root.appendingPathComponent(f.path)
             // meta.json chép sau cùng: có nó nghĩa là khu ẩn đã đủ
             for u in plain(stage.appendingPathComponent(f.path), f.exts).sorted(by: { a, _ in a.pathExtension == "bin" }) {
+                if f.path != "vault", hidden.contains(u.deletingPathExtension().lastPathComponent) { report.hidden += 1; continue }
                 let target = to.appendingPathComponent(u.lastPathComponent)
                 if fm.fileExists(atPath: target.path) { report.skipped += 1; continue }
                 try fm.createDirectory(at: to, withIntermediateDirectories: true)
@@ -95,7 +99,17 @@ enum Backup {
         }
         let raw = (try? Data(contentsOf: stage.appendingPathComponent("settings.plist"))) ?? Data()
         let settings = (try? PropertyListSerialization.propertyList(from: raw, format: nil)) as? [String: Any] ?? [:]
-        merge(book, settings.filter { keys.contains($0.key) })
+        // Sổ và emoji cũng không được nhắc lại tên đã ẩn, trừ khi thư viện đang có một file khác trùng tên
+        let secret = hidden.filter { name in
+            !["gif/\(name).gif", "mp4/\(name).mp4", "sticker/\(name).webm", "img/\(name).png"].contains { fm.fileExists(atPath: root.appendingPathComponent($0).path) }
+        }
+        var wanted = settings.filter { keys.contains($0.key) }
+        if !secret.isEmpty {
+            let copy = Store(book)
+            secret.forEach(copy.forget)
+            if let emoji = wanted["emojiByName"] as? [String: String] { wanted["emojiByName"] = emoji.filter { !secret.contains($0.key) } }
+        }
+        merge(book, wanted)
         // Khoá Touch ID gắn với chip của máy cũ
         if report.vaultAdded { try? Vault(root: root).disableTouch() }
         return report

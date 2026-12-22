@@ -96,6 +96,9 @@ struct ContentView: View {
         .dropDestination(for: URL.self) { urls, _ in m.add(urls); return true }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in m.refresh() }
         .background(WindowReader { if let w = $0 { m.window = w } })
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
+            if let w = note.object as? NSWindow, w === m.window { m.stopWatching() }
+        }
         .onChange(of: m.detail?.url) { if m.detail != nil { m.endTyping() } }
         .onAppear {
             applyAppearance()
@@ -671,8 +674,13 @@ private struct SideTip: ViewModifier {
 @main
 struct GifCatApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @StateObject private var m = Model()
+    @StateObject private var m: Model
     @AppStorage("menuBar") private var menuBar = true
+
+    init() {
+        NetCache.turnOff()
+        _m = StateObject(wrappedValue: Model())
+    }
 
     var body: some Scene {
         Window("GifCat", id: "main") { ContentView(m: m) }

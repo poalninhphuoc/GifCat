@@ -14,10 +14,30 @@ struct StickerSet {
     let stickers: [Sticker]
 }
 
+/// Địa chỉ gọi Telegram có chứa token, nên app không giữ cache mạng trên đĩa.
+enum NetCache {
+    static let old = ["Cache.db", "Cache.db-shm", "Cache.db-wal", "fsCachedData"]
+
+    /// Gọi khi mở app, trước lần dùng mạng đầu tiên. Xoá luôn cache của bản cũ, vì token đã nằm trong đó.
+    static func turnOff(folder: URL? = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first.flatMap { root in
+        Bundle.main.bundleIdentifier.map { root.appendingPathComponent($0) }
+    }) {
+        URLCache.shared = URLCache(memoryCapacity: 8 << 20, diskCapacity: 0)
+        guard let folder else { return }
+        for name in old { try? FileManager.default.removeItem(at: folder.appendingPathComponent(name)) }
+    }
+}
+
 /// Gọi Bot API của Telegram: đưa video sticker (.webm) vào gói và quản lý gói.
 struct Telegram {
     let token: String
-    var session: URLSession = .shared
+    var session: URLSession = Self.quiet
+    /// Không ghi địa chỉ, câu trả lời hay cookie ra đĩa.
+    static let quiet: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.urlCache = nil
+        return URLSession(configuration: c)
+    }()
     /// Cách đợi khi Telegram bảo gửi chậm lại (giây). Ném lỗi để bỏ cuộc.
     var wait: @MainActor (Int) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
 

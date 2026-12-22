@@ -401,3 +401,9 @@
 "Ảnh bìa tạm (app tự làm lại khi cần)" = "Cached thumbnails (rebuilt when needed)";
 "Ảnh gốc" = "Original images";
 "Ảnh và video chuyển vào đây chỉ mở được bằng mật khẩu. Đặt mật khẩu ít nhất %lld ký tự." = "Images and videos moved here open only with your password. Use at least %lld characters.";
+"Vẫn khôi phục" = "Restore anyway";
+"Mở khu ẩn" = "Open Hidden";
+"Khi khu ẩn còn khoá, app không biết mục nào đã ẩn, nên ảnh đã ẩn có thể hiện lại trong thư viện. Hãy mở khu ẩn rồi khôi phục." = "While Hidden is locked, the app cannot tell which items are hidden, so hidden images may show up in the library again. Open Hidden first, then restore.";
+"Khu ẩn vừa khoá. Mở lại rồi khôi phục." = "Hidden has just locked. Open it again, then restore.";
+" Bỏ qua %lld file đang ở khu ẩn." = " Skipped %lld files that are in Hidden.";
+"Khu ẩn đã khoá trước khi kịp hiện mã khôi phục. Mở lại rồi tạo mã mới." = "Hidden locked before the recovery code could be shown. Open it again and create a new code.";

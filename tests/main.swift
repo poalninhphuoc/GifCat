@@ -93,6 +93,16 @@ config.protocolClasses = [Fake.self]
 let busy = #"{"ok":false,"error_code":429,"description":"Too Many Requests","parameters":{"retry_after":7}}"#
 let fine = #"{"ok":true,"result":{"username":"meo_bot"}}"#
 
+check(Telegram(token: "1:x").session.configuration.urlCache == nil, "gọi Telegram không dùng cache")
+do {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("gifcat-cache-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder.appendingPathComponent("fsCachedData"), withIntermediateDirectories: true)
+    for f in ["Cache.db", "Cache.db-wal", "fsCachedData/x", "giu-lai"] { try Data("bot1:abc".utf8).write(to: folder.appendingPathComponent(f)) }
+    NetCache.turnOff(folder: folder)
+    check(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["giu-lai"] && URLCache.shared.diskCapacity == 0, "xoá cache mạng cũ, không ghi cache ra đĩa nữa")
+    try? FileManager.default.removeItem(at: folder)
+}
+
 var telegram = Telegram(token: "1:test", session: URLSession(configuration: config))
 nonisolated(unsafe) var waited: [Int] = []
 telegram.wait = { waited.append($0) }
@@ -264,6 +274,23 @@ do {
     check(try r.vaultAdded && moved.data(moved.entries[0], moved.entries[0].main!) == Data("bí mật".utf8), "khu ẩn sang máy mới vẫn mở bằng mật khẩu cũ")
     let twice = try Backup.restore(zip, root: to) { _, _ in }
     check(twice.vaultSkipped && twice.added == 0, "đang có khu ẩn thì không đụng tới")
+    // Bản sao lưu làm trước khi ẩn vẫn còn bản thường của "a"
+    let safe = base.appendingPathComponent("da-an"), kept = Store(base.appendingPathComponent("an.db"))
+    try put(safe, "gif/a.gif", "A")
+    try put(safe, "mp4/a.mp4", "V")
+    let hiding = Vault(root: safe, rounds: 1000)
+    _ = try hiding.create(password: "mat khau 2")
+    try hiding.hide("a", encrypt: true)
+    var emoji: [String: String]?
+    let third = try Backup.restore(zip, root: safe, hidden: Set(hiding.entries.map(\.name))) { kept.merge(from: $0); emoji = $1["emojiByName"] as? [String: String] }
+    check(["gif/a.gif", "mp4/a.mp4", "img/a.png"].allSatisfy { read(safe, $0) == nil } && read(safe, "gif/b mèo.gif") == "B" && third.hidden == 3,
+          "khôi phục không đưa ảnh đã ẩn về lại")
+    check(!kept.isPushed("a", pack: "G") && kept.members("Mèo").isEmpty && emoji == ["c": "👍"], "sổ và emoji không nhắc lại tên đã ẩn")
+    try put(safe, "gif/a.gif", "ảnh khác trùng tên")
+    let open = Store(base.appendingPathComponent("mo.db"))
+    _ = try Backup.restore(zip, root: safe, hidden: ["a"]) { book, _ in open.merge(from: book) }
+    check(open.isPushed("a", pack: "G") && read(safe, "mp4/a.mp4") == nil, "file đang có trùng tên với mục ẩn thì giữ dấu của nó")
+
     try put(base, "la.zip", "không phải zip")
     var refused = false
     do { _ = try Backup.restore(base.appendingPathComponent("la.zip"), root: to) { _, _ in } } catch { refused = true }

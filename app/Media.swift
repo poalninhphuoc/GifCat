@@ -166,6 +166,13 @@ struct VideoPeek: NSViewRepresentable {
         let player = AVQueuePlayer()
         var looper: AVPlayerLooper?
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        // Cửa sổ đóng khi chuột còn trên thẻ thì không có lúc nào chuột rời đi để dừng
+        override func viewDidMoveToWindow() {
+            NotificationCenter.default.removeObserver(self)
+            guard let window else { return }
+            NotificationCenter.default.addObserver(self, selector: #selector(closing), name: NSWindow.willCloseNotification, object: window)
+        }
+        @objc private func closing() { player.pause() }
     }
 
     func makeNSView(context: Context) -> Box {

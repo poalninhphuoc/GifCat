@@ -7,6 +7,7 @@ struct StorageView: View {
     @ObservedObject var m: Model
     @State private var sizes: [(name: String, icon: String, bytes: Int)] = []
     @State private var warn = false
+    @State private var lockedWarn = false
 
     var body: some View {
         ScrollPage(title: Section.storage.title, actions: {}) {
@@ -28,6 +29,18 @@ struct StorageView: View {
             Button("Vẫn sao lưu") { save() }
             Button("Huỷ", role: .cancel) {}
         } message: { Text("Các mục “chỉ ẩn” không được mã hoá, nên ai mở file zip cũng xem được. Mục đã mã hoá thì vẫn an toàn.") }
+        .alert("Khu ẩn đang khoá", isPresented: $lockedWarn) {
+            Button("Mở khu ẩn") { m.section = .vault }
+            Button("Vẫn khôi phục", role: .destructive) { load(allowLocked: true) }
+            Button("Huỷ", role: .cancel) {}
+        } message: { Text("Khi khu ẩn còn khoá, app không biết mục nào đã ẩn, nên ảnh đã ẩn có thể hiện lại trong thư viện. Hãy mở khu ẩn rồi khôi phục.") }
+    }
+
+    private func load(allowLocked: Bool = false) {
+        if m.vault.state == .locked && !allowLocked { lockedWarn = true; return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.zip]
+        if panel.runModal() == .OK, let url = panel.url { m.restoreBackup(url, allowLocked: allowLocked) }
     }
 
     nonisolated private static func measure() -> [(name: String, icon: String, bytes: Int)] {
@@ -142,11 +155,6 @@ struct StorageView: View {
         if panel.runModal() == .OK, let url = panel.url { m.backup(to: url) }
     }
 
-    private func load() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.zip]
-        if panel.runModal() == .OK, let url = panel.url { m.restoreBackup(url) }
-    }
 }
 
 extension Model {
@@ -172,14 +180,20 @@ extension Model {
         }
     }
 
-    func restoreBackup(_ url: URL) {
+    func restoreBackup(_ url: URL, allowLocked: Bool = false) {
         guard !busy else { return }
+        // Khu ẩn có thể tự khoá trong lúc đang chọn file
+        if vault.state == .locked && !allowLocked {
+            status = String(localized: "Khu ẩn vừa khoá. Mở lại rồi khôi phục.")
+            return
+        }
+        let hidden = Set(vault.entries.map(\.name))
         busy = true
         status = String(localized: "Đang khôi phục…")
         Task {
             let result: Result<Backup.Report, Error> = await Task.detached {
                 Result {
-                    try Backup.restore(url, root: workDir) { book, settings in
+                    try Backup.restore(url, root: workDir, hidden: hidden) { book, settings in
                         nonisolated(unsafe) let settings = settings
                         DispatchQueue.main.sync {
                             MainActor.assumeIsolated {
@@ -198,6 +212,7 @@ extension Model {
             case .failure(let e): status = String(localized: "Có lỗi: \(e.localizedDescription)")
             case .success(let r):
                 status = String(localized: "Đã khôi phục \(r.added) file, bỏ qua \(r.skipped) file đã có.")
+                if r.hidden > 0 { status += String(localized: " Bỏ qua \(r.hidden) file đang ở khu ẩn.") }
                 if r.vaultSkipped { status += String(localized: " Máy đang có khu ẩn nên phần khu ẩn mã hoá trong bản sao lưu được bỏ qua.") }
             }
         }

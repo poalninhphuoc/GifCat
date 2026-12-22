@@ -249,6 +249,13 @@ final class Model: ObservableObject {
     /// Cửa sổ chính: phím tắt chỉ ăn ở đây, không ăn ở khung tai thỏ hay menu bar.
     weak var window: NSWindow?
     let playback = Playback()
+    /// Đóng cửa sổ thì app vẫn chạy nền, nên phải tự dừng video đang xem.
+    func stopWatching() {
+        playback.player?.pause()
+        vault.playback.player?.pause()
+        detail = nil
+        vault.detail = nil
+    }
     var monitor: Any?
     /// Mở lại cửa sổ chính từ tai thỏ / menu bar.
     var openMain: (() -> Void)?
