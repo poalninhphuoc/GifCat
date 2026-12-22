@@ -121,7 +121,7 @@ struct PosterView: View {
 
     var body: some View {
         ZStack {
-            if let image { Image(nsImage: image).resizable().scaledToFill() }
+            if let image { Image(nsImage: image).resizable().scaledToFill().transition(.opacity) }
             else {
                 Color.primary.opacity(0.08)
                 Image(systemName: item.isVideo ? "film" : "photo").foregroundStyle(.secondary)
@@ -129,7 +129,8 @@ struct PosterView: View {
         }
         .task(id: item) {
             if let hit = Posters.cached(item) { image = hit; return }
-            image = await Posters.shared.image(item)
+            let made = await Posters.shared.image(item)
+            withAnimation(Motion.quick) { image = made }
         }
     }
 }
@@ -218,6 +219,8 @@ struct VideoPlayerBox: NSViewRepresentable {
         v.showsFullScreenToggleButton = true
         v.videoGravity = .resizeAspect
         v.unregisterDraggedTypes()
+        // Video cũ còn đang mờ dần thì cho im ngay
+        playback.player?.pause()
         playback.player = player
         player.play()
         return v

@@ -278,7 +278,19 @@ final class Model: ObservableObject {
     var pumping = false
     var flying = false
     @Published var focusRequest: FocusTarget?
-    @Published var detail: Item?
+    @Published var detail: Item? { didSet { if detail == nil { playback.player?.pause() } } }
+    /// Màn xem lớn phóng ra từ đây: chỗ vừa bấm, tính theo khung của màn đó.
+    var zoomPoint = UnitPoint.center
+    /// Hướng vừa chuyển trong màn xem lớn: 1 là tới, -1 là lui.
+    var stepSide = 1
+
+    static func point(of event: NSEvent?, in window: NSWindow?) -> UnitPoint {
+        guard let event, let window, event.window === window else { return .center }
+        let area = window.contentLayoutRect, at = event.locationInWindow
+        let w = min(980, area.width), h = min(660, area.height)
+        guard w > 0, h > 0 else { return .center }
+        return UnitPoint(x: (at.x - area.midX) / w + 0.5, y: (area.midY - at.y) / h + 0.5)
+    }
     @Published var deletion: Deletion?
     /// Video đang mở bảng cắt đoạn; `trimPush` là cắt xong thì đẩy luôn.
     @Published var trim: Item?
@@ -572,6 +584,7 @@ final class Model: ObservableObject {
         endTyping()
         if !multi && flags.intersection([.command, .shift]).isEmpty {
             picked = [url]; anchor = url; cursor = url
+            zoomPoint = Self.point(of: NSApp.currentEvent, in: window)
             detail = visible.first { $0.url == url }
             return
         }
@@ -622,6 +635,9 @@ final class Model: ObservableObject {
         let list = visible
         guard let d = detail, let i = list.firstIndex(where: { $0.url == d.url }), list.indices.contains(i + step) else { return }
         let next = list[i + step]
+        // Đã sang mục khác thì lúc đóng không thu về thẻ cũ nữa
+        zoomPoint = .center
+        stepSide = step
         detail = next
         if picked.count <= 1 { picked = [next.url] }
         anchor = next.url; cursor = next.url
@@ -649,6 +665,7 @@ final class Model: ObservableObject {
 
     func openSelected() {
         guard !blocked, let first = selection.first else { return }
+        zoomPoint = .center
         detail = first
     }
 

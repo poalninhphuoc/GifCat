@@ -407,3 +407,4 @@
 "Khu ẩn vừa khoá. Mở lại rồi khôi phục." = "Hidden has just locked. Open it again, then restore.";
 " Bỏ qua %lld file đang ở khu ẩn." = " Skipped %lld files that are in Hidden.";
 "Khu ẩn đã khoá trước khi kịp hiện mã khôi phục. Mở lại rồi tạo mã mới." = "Hidden locked before the recovery code could be shown. Open it again and create a new code.";
+"Thả vào đây để thêm" = "Drop here to add";

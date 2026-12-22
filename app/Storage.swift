@@ -64,13 +64,7 @@ struct StorageView: View {
                 HStack(spacing: 10) {
                     Image(systemName: row.icon).frame(width: 20).foregroundStyle(.secondary)
                     Text(row.name).frame(width: 110, alignment: .leading)
-                    GeometryReader { geo in
-                        Capsule().fill(.primary.opacity(0.08))
-                            .overlay(alignment: .leading) {
-                                Capsule().fill(Color.ring).frame(width: total > 0 ? max(row.bytes > 0 ? 4 : 0, geo.size.width * CGFloat(row.bytes) / CGFloat(total)) : 0)
-                            }
-                    }
-                    .frame(height: 8)
+                    GrowBar(part: total > 0 ? CGFloat(row.bytes) / CGFloat(total) : 0)
                     Text(byteText(row.bytes)).monospacedDigit().foregroundStyle(.secondary).frame(width: 80, alignment: .trailing)
                 }
             }

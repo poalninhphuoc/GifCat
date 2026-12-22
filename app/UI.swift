@@ -77,6 +77,7 @@ extension View {
         background(.primary.opacity(on ? 0.16 : 0.05), in: shape)
             .overlay { shape.strokeBorder(on ? Color.ring : .primary.opacity(0.1)) }
             .contentShape(shape)
+            .animation(Motion.quick, value: on)
     }
 
     /// Nhãn chữ trắng trên nền tối, để nổi trên ảnh.
@@ -92,7 +93,20 @@ struct PressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.86 : 1)
-            .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
+            .animation(.spring(response: 0.18, dampingFraction: 0.65), value: configuration.isPressed)
+    }
+}
+
+/// Nền sáng nhẹ khi rê chuột vào nút chỉ có biểu tượng.
+struct HoverFill: ViewModifier {
+    var on = false
+    @State private var hover = false
+    func body(content: Content) -> some View {
+        content
+            .background(.primary.opacity(on ? 0.14 : hover ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 10))
+            .contentShape(Rectangle())
+            .animation(Motion.quick, value: hover)
+            .onHover { hover = $0 }
     }
 }
 
@@ -101,16 +115,20 @@ struct OverlayButton: View {
     let icon: String
     var size: CGFloat = 28
     let action: () -> Void
+    @State private var hover = false
 
     var body: some View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: size * 0.42, weight: .semibold))
                 .frame(width: size, height: size)
-                .hud(in: Circle())
+                .hud(hover ? 0.9 : 0.65, in: Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(PressStyle())
+        .scaleEffect(hover && !Motion.reduced ? 1.1 : 1)
+        .animation(Motion.quick, value: hover)
+        .onHover { hover = $0 }
     }
 }
 
@@ -191,8 +209,10 @@ private struct Tip: ViewModifier {
                         .offset(x: edge == .leading ? -8 : edge == .trailing ? 8 : 0,
                                 y: edge == .top ? -6 : edge == .bottom ? 6 : 0)
                         .allowsHitTesting(false)
+                        .transition(.opacity)
                 }
             }
+            .animation(Motion.quick, value: hover)
             .zIndex(hover ? 1 : 0)
             .accessibilityLabel(text)
     }

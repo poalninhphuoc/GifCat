@@ -15,6 +15,8 @@ struct ContentView: View {
     @AppStorage("sidebarSmall") private var small = false
     @State private var detailWidth: CGFloat = 800
     @State private var barTip: LinkTip?
+    @State private var aimed = false
+    @Namespace private var side
     @AppStorage("videoList") private var asList = false
 
     var body: some View {
@@ -26,38 +28,29 @@ struct ContentView: View {
             Divider().ignoresSafeArea()
             ZStack {
                 SmokeBackground()
-                if m.section == .settings { TelegramSettings(m: m) }
-                else if m.section == .vault { VaultView(m: m, vault: m.vault) }
-                else if m.section == .storage { StorageView(m: m) }
-                else if m.section == .packs { PacksView(m: m) }
+                if m.section == .settings { TelegramSettings(m: m).entrance() }
+                else if m.section == .vault { VaultView(m: m, vault: m.vault).entrance() }
+                else if m.section == .storage { StorageView(m: m).entrance() }
+                else if m.section == .packs { PacksView(m: m).entrance() }
                 else { library }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .topTrailing) {
-                if let barTip, !covered {
-                    TipLabel(text: barTipText(barTip))
-                        .padding(.top, 4)
-                        .padding(.trailing, 12)
-                        .allowsHitTesting(false)
-                }
+                barTipLabel
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
         }
-        .animation(.snappy(duration: 0.22), value: small)
+        .animation(Motion.smooth, value: small)
         .overlay {
             ZStack {
-                if m.deck != nil { SwipeView(m: m, motion: m.motion).transition(.move(edge: .bottom).combined(with: .opacity)) }
+                if m.deck != nil { SwipeView(m: m, motion: m.motion).transition(Motion.slide(.bottom)) }
             }
-            .animation(.spring(response: 0.36, dampingFraction: 0.88), value: m.deck != nil)
+            .animation(Motion.open, value: m.deck != nil)
         }
         .overlay {
-            if let item = m.detail {
-                ZStack {
-                    Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { m.detail = nil }
-                    DetailView(m: m, item: item).frame(maxWidth: 980, maxHeight: 660)
-                }
-            }
+            viewer
         }
+        .overlay { DropFrame(on: aimed) }
         .modifier(CategoryDialogs(m: m))
         .modifier(HideDialog(m: m, vault: m.vault))
         .toolbar(removing: .title)
@@ -93,7 +86,7 @@ struct ContentView: View {
                 m.focusRequest = nil
             }
         }
-        .dropDestination(for: URL.self) { urls, _ in m.add(urls); return true }
+        .dropDestination(for: URL.self) { urls, _ in m.add(urls); return true } isTargeted: { aimed = $0 && Model.dragIsForeign }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in m.refresh() }
         .background(WindowReader { if let w = $0 { m.window = w } })
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
@@ -113,6 +106,31 @@ struct ContentView: View {
         }
         .onChange(of: appearance) { applyAppearance() }
         .frame(minWidth: 960, minHeight: 600)
+    }
+
+    private var viewer: some View {
+        ZStack {
+            if m.detail != nil {
+                Color.black.opacity(0.4).ignoresSafeArea().onTapGesture { m.detail = nil }.transition(.opacity)
+            }
+            if let item = m.detail {
+                DetailView(m: m, item: item).frame(maxWidth: 980, maxHeight: 660).transition(Motion.zoom(from: m.zoomPoint))
+            }
+        }
+        .animation(Motion.open, value: m.detail != nil)
+    }
+
+    private var barTipLabel: some View {
+        ZStack {
+            if let barTip, !covered {
+                TipLabel(text: barTipText(barTip))
+                    .padding(.top, 4)
+                    .padding(.trailing, 12)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+        }
+        .animation(Motion.quick, value: barTip)
     }
 
     private func focusLinkField() {
@@ -175,7 +193,7 @@ struct ContentView: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
                 .frame(maxWidth: .infinity)
-                .contentShape(Rectangle())
+                .modifier(HoverFill())
             }
             .buttonStyle(.plain)
             .modifier(SideTip(text: String(localized: "Phím tắt") + "  (⌘/)", on: small))
@@ -183,6 +201,7 @@ struct ContentView: View {
             appearancePicker.padding(.top, 6)
         }
         .padding(10)
+        .animation(Motion.reduced ? nil : Motion.open, value: m.section)
     }
 
     private var languageMenu: some View {
@@ -198,7 +217,7 @@ struct ContentView: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
+            .modifier(HoverFill())
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -210,7 +229,7 @@ struct ContentView: View {
         Button { small.toggle() } label: {
             Image(systemName: "sidebar.left").font(.system(size: 15))
                 .frame(width: 30, height: 28)
-                .contentShape(Rectangle())
+                .modifier(HoverFill())
         }
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)
@@ -277,21 +296,24 @@ struct ContentView: View {
             m.detail = nil
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: s.icon).frame(width: 18)
+                Image(systemName: s.icon).frame(width: 18).symbolEffect(.bounce, options: .speed(1.4), value: m.section == s && !Motion.reduced)
                 if !small {
                     Text(s.title).lineLimit(1)
                     Spacer(minLength: 4)
                     if !s.isPage {
-                        Text("\(m.count(in: s))").font(.callout).monospacedDigit().foregroundStyle(.secondary)
+                        Text("\(m.count(in: s))").font(.callout).monospacedDigit().foregroundStyle(.secondary).rolling(m.count(in: s))
                     }
                 }
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity)
-            .background(m.section == s ? Color.primary.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 9))
             .fontWeight(m.section == s ? .semibold : .regular)
-            .contentShape(Rectangle())
+            .background {
+                // Một ô chọn duy nhất, trượt từ mục cũ sang mục mới
+                if m.section == s { RoundedRectangle(cornerRadius: 10).fill(.primary.opacity(0.12)).matchedGeometryEffect(id: "chon", in: side) }
+            }
+            .modifier(HoverFill())
         }
         .buttonStyle(.plain)
         .modifier(SideTip(text: s.isPage ? s.title : "\(s.title) · \(m.count(in: s))", on: small))
@@ -302,15 +324,16 @@ struct ContentView: View {
     var library: some View {
         VStack(spacing: 10) {
             if !m.progress.planned.isEmpty {
-                StepsBar(p: m.progress, busy: m.busy) { m.progress = Progress4() }
+                StepsBar(p: m.progress, busy: m.busy) { m.progress = Progress4() }.transition(Motion.slide(.top))
             }
             toolbar.zIndex(1)
             HStack(spacing: 6) {
                 if m.busy && m.progress.planned.isEmpty { ProgressView().controlSize(.small) }
                 Text(m.status).lineLimit(1).truncationMode(.middle).help(m.status)
+                    .contentTransition(.opacity).animation(Motion.quick, value: m.status)
                 CancelButton(m: m)
                 Spacer()
-                Text("\(m.visible.count) mục").monospacedDigit()
+                Text("\(m.visible.count) mục").monospacedDigit().rolling(m.visible.count)
             }
             .font(.callout)
             .foregroundStyle(.secondary)
@@ -323,8 +346,13 @@ struct ContentView: View {
             if m.section.isVideo && asList { videoList } else { grid }
         }
         .pagePadding()
-        .safeAreaInset(edge: .bottom) {
-            if m.multi { dock.padding(.bottom, 14) }
+        .animation(Motion.smooth, value: m.progress.planned.isEmpty)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                if m.multi { dock.padding(.bottom, 14).transition(Motion.slide(.bottom)) }
+            }
+            .frame(maxWidth: .infinity)
+            .animation(Motion.open, value: m.multi)
         }
     }
 
@@ -406,7 +434,7 @@ struct ContentView: View {
             }
             Button { m.toggleMulti() } label: {
                 Label(m.multi ? String(localized: "Xong") : String(localized: "Chọn nhiều"), systemImage: m.multi ? "checkmark.circle.fill" : "checklist")
-                    .labelStyle(.iconOnly)
+                    .labelStyle(.iconOnly).iconSwap(m.multi)
             }
             .buttonStyle(.glass)
             .tip(m.multi ? String(localized: "Xong") + "  (Esc)" : String(localized: "Chọn nhiều"), .bottom)
@@ -422,7 +450,7 @@ struct ContentView: View {
                     .disabled(m.visible.isEmpty)
                 Button { asList.toggle() } label: {
                     Label(asList ? String(localized: "Xem dạng lưới") : String(localized: "Xem dạng danh sách"),
-                          systemImage: asList ? "square.grid.2x2" : "list.bullet").labelStyle(.iconOnly)
+                          systemImage: asList ? "square.grid.2x2" : "list.bullet").labelStyle(.iconOnly).iconSwap(asList)
                 }
                 .buttonStyle(.glass)
                 .tip(asList ? String(localized: "Xem dạng lưới") : String(localized: "Xem dạng danh sách"), .bottom)
@@ -466,6 +494,7 @@ struct ContentView: View {
                 m.columns = max(1, Int((width - 8 - rail + 12) / (140 + 12)))
             }
         }
+        .entrance()
         .id(m.section) // mỗi màn mở ra từ đầu trang
         .contentShape(Rectangle())
         .onTapGesture { m.endTyping(); m.clearSelection() }
@@ -576,6 +605,8 @@ struct ContentView: View {
                 .padding(2)
             }
         }
+        .entrance()
+        .id(m.section)
         .onAppear { m.columns = 1 }
         .onChange(of: m.cursor) { if let c = m.cursor { proxy.scrollTo(c) } }
         }
@@ -605,13 +636,13 @@ struct ContentView: View {
         let chosen = m.selection
         return HStack(spacing: 10) {
             if m.section.isVideo {
-                Text("Đã chọn \(chosen.count) video · \(byteText(chosen.reduce(0) { $0 + $1.size }))").fontWeight(.semibold)
+                Text("Đã chọn \(chosen.count) video · \(byteText(chosen.reduce(0) { $0 + $1.size }))").fontWeight(.semibold).monospacedDigit().rolling(chosen.count)
                 dockButton("Chọn tất cả", "checkmark.circle", hint: "⌘A") { m.selectAll() }
                 dockButton("Chuyển vào khu ẩn…", "lock") { m.askHide(chosen.map(\.name)) }.disabled(chosen.isEmpty)
                 dockButton("Chuyển vào Thùng rác…", "trash", hint: "⌫") { m.askDeleteVideos(chosen) }.disabled(chosen.isEmpty)
                 dockButton("Xong", "xmark", hint: "Esc") { m.toggleMulti() }
             } else {
-                Text("\(chosen.count)").font(.title3.weight(.semibold)).monospacedDigit().padding(.horizontal, 6)
+                Text("\(chosen.count)").font(.title3.weight(.semibold)).monospacedDigit().rolling(chosen.count).padding(.horizontal, 6)
                     .tip(String(localized: "Đã chọn \(chosen.count)"))
                 dockButton("Chọn tất cả", "checkmark.circle", hint: "⌘A") { m.selectAll() }
                 Group {
@@ -659,6 +690,35 @@ private struct ItemInput: ViewModifier {
                     MultiDrag(urls: m.selection.map(\.url)) { m.click(item.url, $0) }
                 }
             }
+    }
+}
+
+/// Khung sáng quanh cửa sổ khi kéo file hoặc link từ ngoài vào.
+private struct DropFrame: View {
+    let on: Bool
+    var body: some View {
+        ZStack {
+            if on {
+                RoundedRectangle(cornerRadius: 18).fill(.black.opacity(0.35))
+                    .strokeBorder(.white.opacity(0.85), style: StrokeStyle(lineWidth: 2.5, dash: [9, 7]))
+                    .padding(12)
+                    .overlay {
+                        Label("Thả vào đây để thêm", systemImage: "arrow.down.circle.fill").font(.title2.bold())
+                            .padding(.horizontal, 22).padding(.vertical, 14).hud(0.75)
+                    }
+                    .transition(Motion.pop())
+            }
+        }
+        .animation(Motion.open, value: on)
+        .allowsHitTesting(false)
+    }
+}
+
+extension Model {
+    /// Kéo thẻ của chính app thì không mời thả vào.
+    static var dragIsForeign: Bool {
+        let urls = NSPasteboard(name: .drag).readObjects(forClasses: [NSURL.self]) as? [URL] ?? []
+        return !urls.contains { $0.isFileURL && ($0.path.hasPrefix(workDir.path + "/") || $0.path.contains("/gifcat-vault/")) }
     }
 }
 

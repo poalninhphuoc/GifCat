@@ -63,7 +63,7 @@ extension Model {
         }
         flying = true
         let side: CGFloat = choice == .push ? 1 : -1
-        withAnimation(.spring(response: 0.34, dampingFraction: 0.9)) {
+        withAnimation(.spring(response: 0.24, dampingFraction: 0.9)) {
             motion.offset = CGSize(width: side * 1100, height: motion.offset.height + 60)
         } completion: {
             var instant = Transaction()
@@ -94,7 +94,7 @@ extension Model {
     }
 
     func settle() {
-        withAnimation(.spring(response: 0.38, dampingFraction: 0.72)) { motion.offset = .zero }
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.76)) { motion.offset = .zero }
     }
 
     /// Kéo đủ xa, hoặc hất nhanh, thì tính là chọn; chưa đủ thì nảy về giữa.
@@ -233,7 +233,7 @@ struct SwipeView: View {
             Button { m.deck = nil } label: { Label("Đóng", systemImage: "xmark") }.buttonStyle(.glass)
             Spacer()
             if let d = m.deck {
-                Text("\(min(d.index + 1, d.names.count)) / \(d.names.count)").font(.title3.bold()).monospacedDigit()
+                Text("\(min(d.index + 1, d.names.count)) / \(d.names.count)").font(.title3.bold()).monospacedDigit().rolling(d.index)
             }
             Spacer()
             Toggle("Gồm ảnh đã đẩy", isOn: Binding(get: { m.swipeAll }, set: { m.startSwipe(includePushed: $0) }))

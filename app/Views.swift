@@ -116,13 +116,16 @@ struct Card: View {
     var body: some View {
         Color.clear
             .aspectRatio(1, contentMode: .fit)
-            .overlay { PosterView(item: item) }
             .overlay {
-                // Chỉ đọc cả GIF / video khi thật sự cần chuyển động
-                if animates && (hover || focused) {
-                    if item.isVideo { VideoPeek(asset: AVURLAsset(url: item.url)) }
-                    else { GifView(url: item.url, poster: Posters.cached(item)).aspectRatio(item.ratio, contentMode: .fill) }
+                ZStack {
+                    PosterView(item: item)
+                    // Chỉ đọc cả GIF / video khi thật sự cần chuyển động
+                    if animates && (hover || focused) {
+                        if item.isVideo { VideoPeek(asset: AVURLAsset(url: item.url)) }
+                        else { GifView(url: item.url, poster: Posters.cached(item)).aspectRatio(item.ratio, contentMode: .fill) }
+                    }
                 }
+                .scaleEffect(hover && !Motion.reduced ? 1.06 : 1)
             }
             .id(item.date)
             .clipShape(RoundedRectangle(cornerRadius: 16))
@@ -143,8 +146,10 @@ struct Card: View {
                         .font(.title3)
                         .symbolRenderingMode(.palette)
                         .foregroundStyle(.white, Color.smoke)
+                        .iconSwap(picked)
                         .shadow(radius: 2)
                         .padding(7)
+                        .transition(Motion.pop(.topLeading))
                 }
             }
             .overlay(alignment: .bottomTrailing) {
@@ -161,18 +166,23 @@ struct Card: View {
                 }
             }
             .overlay(alignment: .top) {
-                if hover && !multi { actions }
+                if hover && !multi { actions.transition(Motion.reduced ? .opacity : .offset(y: -8).combined(with: .opacity)) }
             }
             .overlay {
                 RoundedRectangle(cornerRadius: 16)
                     .strokeBorder(picked ? Color.ring : .primary.opacity(0.1), lineWidth: picked ? 3 : 1)
             }
+            .background {
+                // Chỉ thẻ đang rê mới có bóng, cả lưới đổ bóng thì nặng máy
+                if hover { RoundedRectangle(cornerRadius: 16).fill(.black.opacity(0.35)).blur(radius: 10).offset(y: 7).padding(4).transition(.opacity) }
+            }
             .contentShape(RoundedRectangle(cornerRadius: 16))
             .help("\(item.name) · \(byteText(item.size))")
-            .scaleEffect(hover ? 1.035 : 1)
+            .scaleEffect(Motion.reduced ? 1 : multi && picked ? 0.94 : hover ? 1.02 : 1)
             .zIndex(hover ? 1 : 0)
-            .animation(.snappy(duration: 0.18), value: hover)
-            .animation(.snappy(duration: 0.18), value: picked)
+            .animation(Motion.quick, value: hover)
+            .animation(Motion.quick, value: picked)
+            .animation(Motion.quick, value: multi)
             .onHover { hover = $0 }
     }
 
@@ -209,6 +219,7 @@ struct VideoRow: View {
     let group: Int?
     let multi: Bool
     let trim: () -> Void
+    @State private var hover = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -216,6 +227,8 @@ struct VideoRow: View {
                 Image(systemName: picked ? "checkmark.square.fill" : "square")
                     .font(.title3)
                     .foregroundStyle(picked ? Color.ring : .secondary)
+                    .iconSwap(picked)
+                    .transition(Motion.pop())
             }
             PosterView(item: item)
                 .frame(width: 48, height: 48)
@@ -238,7 +251,11 @@ struct VideoRow: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .background(picked ? Color.primary.opacity(0.09) : .clear)
+        .background(Color.primary.opacity(picked ? 0.1 : hover ? 0.05 : 0))
+        .animation(Motion.quick, value: hover)
+        .animation(Motion.quick, value: picked)
+        .animation(Motion.quick, value: multi)
+        .onHover { hover = $0 }
         .contentShape(Rectangle())
         .help(item.name)
     }
@@ -254,7 +271,6 @@ struct DetailView: View {
     var body: some View {
         HStack(spacing: 0) {
             ZStack {
-                Color.black
                 Group {
                     if item.isVideo { VideoPlayerBox(asset: AVURLAsset(url: item.url), playback: m.playback) }
                     else {
@@ -264,8 +280,13 @@ struct DetailView: View {
                     }
                 }
                 .id(item.url.path + "\(item.date)")
+                .transition(Motion.step(m.stepSide))
             }
+            .animation(Motion.quick, value: item.url)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Nền để ngoài: nằm chung ZStack thì mục đang rời đi bị nền che mất, chớp đen
+            .background(.black)
+            .clipped()
             .overlay(alignment: .leading) { arrow(-1, "chevron.left", String(localized: "Ảnh trước (←)")) }
             .overlay(alignment: .trailing) { arrow(1, "chevron.right", String(localized: "Ảnh sau (→)")) }
             // Chân video là thanh tua, nên dòng trạng thái nằm trên
@@ -281,10 +302,11 @@ struct DetailView: View {
                 }
             }
 
-            if showInfo { info }
+            if showInfo { info.transition(Motion.slide(.trailing)) }
             Divider()
             bar.zIndex(1)
         }
+        .animation(Motion.smooth, value: showInfo)
         .background(Color(light: 0xf1f2f4, dark: 0x1d1e22))
         .clipShape(RoundedRectangle(cornerRadius: 24))
         .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(.primary.opacity(0.12)) }
@@ -342,8 +364,8 @@ struct DetailView: View {
             Image(systemName: icon)
                 .font(.system(size: 16))
                 .frame(width: 36, height: 36)
-                .background(.primary.opacity(on ? 0.14 : 0), in: RoundedRectangle(cornerRadius: 10))
-                .contentShape(Rectangle())
+                .iconSwap(icon)
+                .modifier(HoverFill(on: on))
         }
         .buttonStyle(PressStyle())
         .tip(title, .leading)
@@ -568,14 +590,19 @@ struct StepsBar: View {
                         Image(systemName: now && p.failed ? "exclamationmark.circle.fill"
                               : done ? "checkmark.circle.fill" : "\(s.rawValue + 1).circle")
                             .foregroundStyle(now && p.failed ? .red : done ? Color.ring : .secondary)
+                            .iconSwap(done)
                     }
                     Text(s.title).fontWeight(now ? .semibold : .regular)
-                    if now && !p.count.isEmpty { Text(p.count).foregroundStyle(.secondary).monospacedDigit() }
+                    if now && !p.count.isEmpty { Text(p.count).foregroundStyle(.secondary).monospacedDigit().rolling(p.count) }
                 }
                 .fixedSize()
                 .opacity(p.planned.contains(s) ? (done || now ? 1 : 0.65) : 0.3)
                 if s != .push {
-                    Rectangle().fill(done ? Color.ring : Color.primary.opacity(0.12)).frame(height: 2).frame(minWidth: 6)
+                    Capsule().fill(Color.primary.opacity(0.12)).frame(height: 3).frame(minWidth: 6)
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(Color.ring).scaleEffect(x: done ? 1 : 0, anchor: .leading)
+                        }
+                        .animation(Motion.smooth, value: done)
                 }
             }
             if !busy {

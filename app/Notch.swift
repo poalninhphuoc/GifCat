@@ -83,7 +83,10 @@ final class Notch: ObservableObject {
     @Published var open = false
     private unowned let m: Model
     private var panel: NSPanel?
-    private var home = NSRect.zero
+    @Published private var home = NSRect.zero
+    private var shrinking: Task<Void, Never>?
+    /// Cỡ của hình đen lúc này.
+    var shape: CGSize { open ? Self.size : home.size }
     private var closing: Task<Void, Never>?
     private var opening: Task<Void, Never>?
     /// Đang gõ dở thì đừng tự thu lại.
@@ -140,7 +143,7 @@ final class Notch: ObservableObject {
     }
 
     private func place() {
-        let size = open ? Self.size : home.size
+        let size = shape
         panel?.setFrame(NSRect(x: home.midX - size.width / 2, y: home.maxY - size.height, width: size.width, height: size.height), display: true)
     }
 
@@ -165,15 +168,21 @@ final class Notch: ObservableObject {
 
     func show() {
         guard !open else { return }
+        shrinking?.cancel()
+        // Cửa sổ rộng sẵn (phần dư trong suốt), rồi hình đen mới bung ra trong đó
+        panel?.setFrame(NSRect(x: home.midX - Self.size.width / 2, y: home.maxY - Self.size.height, width: Self.size.width, height: Self.size.height), display: true)
         open = true
-        place()
     }
     func hide() {
         guard open else { return }
         typing = false
         open = false
         if panel?.isKeyWindow == true { panel?.resignKey() }
-        place()
+        shrinking?.cancel()
+        shrinking = Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            if !Task.isCancelled && !open { place() }
+        }
     }
 }
 
@@ -198,10 +207,12 @@ private struct NotchView: View {
                                 .allowsHitTesting(false)
                         }
                     }
+                    .frame(width: Notch.size.width, height: Notch.size.height, alignment: .top)
                     .transition(.opacity)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(width: notch.shape.width, height: notch.shape.height, alignment: .top)
+        .clipShape(shape)
         .contentShape(Rectangle())
         .environment(\.colorScheme, .dark)
         .tint(.white)
@@ -211,7 +222,8 @@ private struct NotchView: View {
             m.addQuietly(urls)
             return true
         } isTargeted: { aimed = $0; notch.hover($0) }
-        .animation(.easeOut(duration: 0.15), value: notch.open)
+        .animation(Motion.reduced ? .easeOut(duration: 0.12) : .spring(response: 0.24, dampingFraction: 0.86), value: notch.open)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .ignoresSafeArea()
     }
 }

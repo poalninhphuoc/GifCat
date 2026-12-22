@@ -94,12 +94,13 @@ struct JobRows: View {
     var body: some View {
         if !list.jobs.isEmpty {
             VStack(spacing: 6) {
-                ForEach(list.jobs.prefix(limit)) { row($0) }
+                ForEach(list.jobs.prefix(limit)) { row($0).transition(Motion.slide(.leading)) }
                 if list.jobs.count > limit {
                     Text("và \(list.jobs.count - limit) mục nữa").foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .font(.callout)
+            .animation(Motion.smooth, value: list.jobs.map(\.id))
         }
     }
 

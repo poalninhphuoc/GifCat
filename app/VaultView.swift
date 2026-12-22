@@ -372,12 +372,20 @@ struct VaultView: View {
     var body: some View {
         Group {
             switch vault.state {
-            case .none: center { VaultSetup(vault: vault) }
-            case .locked: center { VaultUnlock(vault: vault) }
-            case .open: library
+            case .none: center { VaultSetup(vault: vault).shake(on: vault.error) }.entrance()
+            case .locked: center { VaultUnlock(vault: vault).shake(on: vault.error) }.entrance()
+            case .open: library.entrance()
             }
         }
-        .overlay { if let e = vault.detail { viewer(e) } }
+        .overlay {
+            ZStack {
+                if vault.detail != nil {
+                    Color.black.opacity(0.4).ignoresSafeArea().onTapGesture { vault.detail = nil }.transition(.opacity)
+                }
+                if let e = vault.detail { viewer(e).transition(Motion.pop()) }
+            }
+            .animation(Motion.open, value: vault.detail != nil)
+        }
         .sheet(isPresented: Binding(get: { vault.code != nil }, set: { _ in })) {
             RecoverySheet(code: vault.code ?? "") { vault.code = nil }
         }
@@ -460,7 +468,7 @@ struct VaultView: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if multi {
+            VStack(spacing: 0) { if multi {
                 HStack(spacing: 10) {
                     Text("\(chosen.count)").font(.title3.weight(.semibold)).monospacedDigit().padding(.horizontal, 6)
                     Button("Chọn tất cả") { picked = Set(vault.entries.map(\.id)) }
@@ -475,15 +483,19 @@ struct VaultView: View {
                 .padding(10)
                 .glassEffect()
                 .padding(.bottom, 14)
-            }
+                .transition(Motion.slide(.bottom))
+            } }
+            .frame(maxWidth: .infinity)
+            .animation(Motion.open, value: multi)
         }
     }
 
     private func viewer(_ e: Vault.Entry) -> some View {
-        ZStack {
-            Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { vault.detail = nil }
             HStack(spacing: 0) {
-                ZStack { Color.black; VaultMedia(vault: vault, entry: e).id(e.id) }
+                ZStack { VaultMedia(vault: vault, entry: e).id(e.id).transition(.opacity) }
+                    .animation(Motion.quick, value: e.id)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(.black)
                     .overlay(alignment: .leading) { arrow(-1, "chevron.left", e) }
                     .overlay(alignment: .trailing) { arrow(1, "chevron.right", e) }
                 VStack(spacing: 10) {
@@ -502,7 +514,6 @@ struct VaultView: View {
             .clipShape(RoundedRectangle(cornerRadius: 24))
             .shadow(radius: 30)
             .padding(24)
-        }
     }
 
     private func arrow(_ by: Int, _ icon: String, _ e: Vault.Entry) -> some View {
@@ -523,10 +534,13 @@ private struct VaultCard: View {
     var body: some View {
         Color.clear.aspectRatio(1, contentMode: .fit)
             .overlay {
-                if let image { Image(nsImage: image).resizable().scaledToFill() }
-                else { Color.primary.opacity(0.08).overlay { Image(systemName: "photo").foregroundStyle(.secondary) } }
+                ZStack {
+                    if let image { Image(nsImage: image).resizable().scaledToFill().transition(.opacity) }
+                    else { Color.primary.opacity(0.08).overlay { Image(systemName: "photo").foregroundStyle(.secondary) } }
+                    if hover { VaultMedia(vault: vault, entry: entry, peek: true) }
+                }
+                .scaleEffect(hover && !Motion.reduced ? 1.06 : 1)
             }
-            .overlay { if hover { VaultMedia(vault: vault, entry: entry, peek: true) } }
             .clipShape(RoundedRectangle(cornerRadius: 16))
             .allowsHitTesting(false)
             .overlay(alignment: .bottomLeading) {
@@ -539,14 +553,23 @@ private struct VaultCard: View {
             .overlay(alignment: .topLeading) {
                 if multi {
                     Image(systemName: picked ? "checkmark.circle.fill" : "circle").font(.title3)
-                        .symbolRenderingMode(.palette).foregroundStyle(.white, Color.smoke).shadow(radius: 2).padding(7)
+                        .symbolRenderingMode(.palette).foregroundStyle(.white, Color.smoke).iconSwap(picked).shadow(radius: 2).padding(7)
+                        .transition(Motion.pop(.topLeading))
                 }
             }
             .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(picked ? Color.ring : .primary.opacity(0.1), lineWidth: picked ? 3 : 1) }
             .contentShape(RoundedRectangle(cornerRadius: 16))
             .help((entry.encrypted ? String(localized: "Đã mã hoá") : String(localized: "Chỉ ẩn trong app")) + " · \(entry.name) · \(byteText(entry.size))")
+            .scaleEffect(Motion.reduced ? 1 : multi && picked ? 0.94 : hover ? 1.02 : 1)
+            .zIndex(hover ? 1 : 0)
+            .animation(Motion.quick, value: hover)
+            .animation(Motion.quick, value: picked)
+            .animation(Motion.quick, value: multi)
             .onHover { hover = $0 }
-            .task(id: entry.id) { image = await vault.poster(entry) }
+            .task(id: entry.id) {
+                let made = await vault.poster(entry)
+                withAnimation(Motion.quick) { image = made }
+            }
     }
 }
 
